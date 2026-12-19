@@ -5,7 +5,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.GlanceId
+import androidx.glance.currentState
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.state.GlanceStateDefinition
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
@@ -51,19 +58,29 @@ const val STYLE_TILE = 2
 open class TimeWidget(private val style: Int = STYLE_NORMAL) : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
+    override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = Repo(context).load()
-        val nowMs = System.currentTimeMillis()
-        val today = LocalDate.now(Calc.ZONE)
-        val day = Calc.day(data, today, nowMs)
-        val clock = Instant.ofEpochMilli(nowMs).atZone(Calc.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))
-        val since = if (data.runningSince != 0L) {
-            Instant.ofEpochMilli(data.runningSince).atZone(Calc.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))
-        } else {
-            null
-        }
-        provideContent { WidgetContent(day, since, clock, style) }
+        provideContent { WidgetRoot(context, style) }
     }
+}
+
+private val TICK = longPreferencesKey("tick")
+
+/** Liest die Daten bei jeder Zusammensetzung neu; der Zaehler im Widget-Status loest die Aktualisierung aus. */
+@Composable
+private fun WidgetRoot(context: Context, style: Int) {
+    currentState<Preferences>()[TICK]
+    val data = Repo(context).load()
+    val nowMs = System.currentTimeMillis()
+    val day = Calc.day(data, LocalDate.now(Calc.ZONE), nowMs)
+    val clock = Instant.ofEpochMilli(nowMs).atZone(Calc.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))
+    val since = if (data.runningSince != 0L) {
+        Instant.ofEpochMilli(data.runningSince).atZone(Calc.ZONE).format(DateTimeFormatter.ofPattern("HH:mm"))
+    } else {
+        null
+    }
+    WidgetContent(day, since, clock, style)
 }
 
 class TimeWidgetTransparent : TimeWidget(STYLE_TRANSPARENT)
@@ -72,9 +89,13 @@ class TimeWidgetTile : TimeWidget(STYLE_TILE)
 
 object Widgets {
     suspend fun updateAll(context: Context) {
-        TimeWidget().updateAll(context)
-        TimeWidgetTransparent().updateAll(context)
-        TimeWidgetTile().updateAll(context)
+        val mgr = GlanceAppWidgetManager(context)
+        for (w in listOf<GlanceAppWidget>(TimeWidget(), TimeWidgetTransparent(), TimeWidgetTile())) {
+            for (id in mgr.getGlanceIds(w.javaClass)) {
+                updateAppWidgetState(context, id) { it[TICK] = System.nanoTime() }
+                w.update(context, id)
+            }
+        }
     }
 }
 
