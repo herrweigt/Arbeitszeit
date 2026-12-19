@@ -2,6 +2,8 @@ package de.herrweigt.arbeitszeit
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -135,6 +137,16 @@ fun MainScreen(
         Column(
             modifier = Modifier
                 .padding(pad)
+                .pointerInput(date) {
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragEnd = {
+                            if (total > 120f) onDate(date.minusDays(1)) else if (total < -120f) onDate(date.plusDays(1))
+                        },
+                        onHorizontalDrag = { _, dx -> total += dx },
+                    )
+                }
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -9,7 +9,8 @@ object Cats {
     const val SONSTIGES = "Sonstiges"
 
     val choices = listOf(
-        "Vorbereitung", "Korrektur", "Konferenz", "Elterngespräche", "Aufsicht",
+        "Vorbereitung", "Korrektur", "Mails/Nachrichten", "Besprechung", "Konferenz",
+        "Schülergespräche", "Elterngespräche", "Aufsicht",
         "Klassenleitung", "Verwaltung", "Sammlung", "Fortbildung", "Exkursion",
         "Digitales", ANWESENHEIT, SONSTIGES,
     )
@@ -19,6 +20,9 @@ object Cats {
         "Vorbereitung" to Color(0xFF8E5CF7),
         "Korrektur" to Color(0xFFF08A3C),
         "Konferenz" to Color(0xFF12B5A6),
+        "Mails/Nachrichten" to Color(0xFF4A90D9),
+        "Besprechung" to Color(0xFF26A69A),
+        "Schülergespräche" to Color(0xFFEF6C9A),
         "Elterngespräche" to Color(0xFFE0508B),
         "Aufsicht" to Color(0xFF7C8DA6),
         "Klassenleitung" to Color(0xFFD4A017),
