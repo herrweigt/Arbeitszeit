@@ -79,6 +79,12 @@ fun SettingsScreen(
         }
     }
 
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { perm++ }
+    val askNotif = {
+        if (android.os.Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    var testMsg by remember { mutableStateOf("") }
+
     val permOk = perm >= 0 && Geo.hasFine(ctx) && Geo.hasBackground(ctx)
     val hasWork = repo.workLat != null && repo.workLon != null
 
@@ -224,6 +230,32 @@ fun SettingsScreen(
         }
 
         SoftCard {
+            Text("Erinnerungen", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Optional. Die App meldet sich nur, wenn wirklich etwas zu tun ist. Die Meldungen kommen nicht " +
+                    "minutengenau, der Energiesparmodus kann sie um bis zu etwa 15 Minuten verschieben.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            ReminderRow(repo, Reminders.K_RUNNING, "Läuft noch",
+                "Wenn die Erfassung nach dieser Uhrzeit noch läuft, mit Knopf zum Beenden.", askNotif)
+            ReminderRow(repo, Reminders.K_ADD, "Nachtragen",
+                "An Schultagen, wenn noch keine sonstige Zeit erfasst ist.", askNotif)
+            ReminderRow(repo, Reminders.K_WEEK, "Wochenabschluss",
+                "Freitags mit Saldo und Tagen ohne Zeit.", askNotif)
+            TextButton(
+                onClick = {
+                    testMsg = if (Reminders.test(ctx)) "Testmeldung gesendet." else
+                        "Benachrichtigungen sind nicht erlaubt. Bitte in den Android-Einstellungen für die App aktivieren."
+                },
+            ) { Text("Testmeldung senden") }
+            if (testMsg.isNotBlank()) {
+                Text(testMsg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+
+        SoftCard {
             Text("Darstellung", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -243,5 +275,39 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ReminderRow(repo: Repo, key: String, title: String, hint: String, onEnabled: () -> Unit) {
+    var on by remember { mutableStateOf(repo.remOn(key)) }
+    var time by remember { mutableStateOf(Reminders.fmtMin(repo.remTime(key, Reminders.defaults.getValue(key)))) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = on,
+                onCheckedChange = {
+                    on = it
+                    repo.setRemOn(key, it)
+                    if (it) onEnabled()
+                },
+            )
+        }
+        if (on) {
+            OutlinedTextField(
+                value = time,
+                onValueChange = {
+                    time = it
+                    Reminders.parseMin(it)?.let { m -> repo.setRemTime(key, m) }
+                },
+                label = { Text("Uhrzeit (HH:mm)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+        }
     }
 }

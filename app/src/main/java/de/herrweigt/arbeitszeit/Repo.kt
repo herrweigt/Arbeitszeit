@@ -183,6 +183,19 @@ class Repo(context: Context) {
             p.edit().putLong("manualStopAt", v).apply()
         }
 
+    fun remOn(k: String): Boolean = p.getBoolean("rem_on_$k", false)
+    fun setRemOn(k: String, v: Boolean) {
+        p.edit().putBoolean("rem_on_$k", v).apply()
+    }
+    fun remTime(k: String, def: Int): Int = p.getInt("rem_t_$k", def)
+    fun setRemTime(k: String, v: Int) {
+        p.edit().putInt("rem_t_$k", v).apply()
+    }
+    fun remLast(k: String): String = p.getString("rem_last_$k", "") ?: ""
+    fun setRemLast(k: String, v: String) {
+        p.edit().putString("rem_last_$k", v).apply()
+    }
+
     fun start(now: Long, cat: String = "") {
         if (runningSince == 0L) {
             runningCat = cat

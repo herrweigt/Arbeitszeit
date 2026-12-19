@@ -18,6 +18,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         } catch (e: Exception) {
             // Standortdienste nicht verfuegbar: Rest der Arbeit trotzdem erledigen.
         }
+        try {
+            Reminders.check(applicationContext)
+        } catch (e: Exception) {
+            // Erinnerungen duerfen den Abgleich nie verhindern.
+        }
         val stale = System.currentTimeMillis() - repo.lastSync > 6 * 3_600_000L
         if (stale && repo.icalUrl.isNotBlank()) {
             Sync.run(applicationContext)
