@@ -196,11 +196,10 @@ fun MainScreen(
                     else -> 0f
                 }
                 LinearProgressIndicator(
-                    progress = { frac },
+                    progress = frac,
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
                     color = if (over) overC else okC,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    drawStopIndicator = {},
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth()) {
@@ -307,12 +306,11 @@ fun MainScreen(
                             }
                             Spacer(Modifier.height(4.dp))
                             LinearProgressIndicator(
-                                progress = { (ms.toFloat() / maxCat).coerceIn(0f, 1f) },
+                                progress = (ms.toFloat() / maxCat).coerceIn(0f, 1f),
                                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                                 color = Cats.color(name),
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                drawStopIndicator = {},
-                            )
+                                        )
                         }
                     }
                 }

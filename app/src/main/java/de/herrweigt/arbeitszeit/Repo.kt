@@ -176,6 +176,13 @@ class Repo(context: Context) {
         saveSessions(sessions().map { if (it.start == start) it.copy(cat = cat) else it })
     }
 
+    /** Zeitpunkt eines manuellen Stopps. Solange man den Arbeitsort nicht verlassen hat, startet die Automatik nicht neu. */
+    var manualStopAt: Long
+        get() = p.getLong("manualStopAt", 0L)
+        set(v) {
+            p.edit().putLong("manualStopAt", v).apply()
+        }
+
     fun start(now: Long, cat: String = "") {
         if (runningSince == 0L) {
             runningCat = cat
@@ -194,9 +201,11 @@ class Repo(context: Context) {
     /** Startet oder stoppt die Zeiterfassung. Gibt true zurueck, wenn sie danach laeuft. */
     fun toggle(now: Long): Boolean {
         return if (runningSince == 0L) {
+            manualStopAt = 0L
             start(now)
             true
         } else {
+            manualStopAt = now
             stop(now)
             false
         }
