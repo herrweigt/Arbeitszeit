@@ -33,6 +33,13 @@ class Repo(context: Context) {
             p.edit().putLong("running", v).apply()
         }
 
+    /** 0 = System, 1 = hell, 2 = dunkel */
+    var themeMode: Int
+        get() = p.getInt("theme", 1)
+        set(v) {
+            p.edit().putInt("theme", v).apply()
+        }
+
     // --- Arbeitsort (Geofence) ---
 
     var autoTrack: Boolean
