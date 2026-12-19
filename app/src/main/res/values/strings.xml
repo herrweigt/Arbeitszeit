@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Arbeitszeit</string>
-    <string name="widget_desc">Arbeitszeit starten und stoppen, Tagessumme mit Unterricht</string>
+    <string name="widget_desc">Arbeitszeit starten und stoppen, Tagessumme mit Unterricht. Frei in der Größe.</string>
+    <string name="widget_desc_transparent">Wie das Standard-Widget, aber mit durchscheinendem Hintergrund.</string>
+    <string name="widget_desc_tile">Kleiner 1x1-Knopf nur zum Starten und Beenden.</string>
+    <string name="widget_label">Arbeitszeit</string>
+    <string name="widget_label_transparent">Arbeitszeit (transparent)</string>
+    <string name="widget_label_tile">Arbeitszeit Start/Ende (1x1)</string>
 </resources>

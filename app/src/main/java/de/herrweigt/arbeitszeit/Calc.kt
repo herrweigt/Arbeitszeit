@@ -4,11 +4,18 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.time.temporal.TemporalAdjusters
 
 object Calc {
     val ZONE: ZoneId = ZoneId.of("Europe/Berlin")
+
+    /** Epoch-Millisekunden fuer "Minuten seit Mitternacht" an einem Datum. */
+    fun atMin(date: LocalDate, min: Int): Long =
+        date.atStartOfDay().plusMinutes(min.toLong()).atZone(ZONE).toInstant().toEpochMilli()
+
+    fun dayStart(date: LocalDate): Long = date.atStartOfDay(ZONE).toInstant().toEpochMilli()
+
+    fun monday(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
     fun holidayName(d: Data, date: LocalDate): String? {
         val h = d.holidays.firstOrNull { !date.isBefore(it.from) && !date.isAfter(it.to) }
@@ -17,47 +24,66 @@ object Calc {
         return null
     }
 
-    /** Unterricht, der an diesem Tag bis jetzt gelaufen ist (zukuenftige Stunden zaehlen noch nicht). */
-    fun lessonMs(d: Data, date: LocalDate, nowMs: Long): Long {
-        val nowZ = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMs), ZONE)
-        val today = nowZ.toLocalDate()
-        if (date.isAfter(today)) return 0L
-        val nowMin = nowZ.hour * 60 + nowZ.minute
-        var sum = 0L
-        for (l in d.lessons[date].orEmpty()) {
-            if (l.key in d.cancelled) continue
-            val end = if (date == today) minOf(l.endMin, nowMin) else l.endMin
-            val minutes = maxOf(0, end - l.startMin)
-            sum += minutes * 60_000L
-        }
-        return sum
-    }
-
-    /** Von Hand gestoppte Zeiten (und die laufende) an diesem Tag. */
-    fun workMs(d: Data, date: LocalDate, nowMs: Long): Long {
-        val dayStart = date.atStartOfDay(ZONE).toInstant().toEpochMilli()
-        val dayEnd = date.plusDays(1).atStartOfDay(ZONE).toInstant().toEpochMilli()
-        var sum = 0L
-        val all = if (d.runningSince != 0L) d.sessions + Session(d.runningSince, nowMs) else d.sessions
-        for (s in all) {
-            val from = maxOf(s.start, dayStart)
-            val to = minOf(s.end, dayEnd)
-            if (to > from) sum += to - from
-        }
-        return sum
-    }
-
     fun sollMs(d: Data, date: LocalDate): Long {
         if (holidayName(d, date) != null) return 0L
         return (d.sollHours * 60f / 5f).toLong() * 60_000L
     }
 
-    fun day(d: Data, date: LocalDate, nowMs: Long): DaySummary =
-        DaySummary(lessonMs(d, date, nowMs), workMs(d, date, nowMs), sollMs(d, date), holidayName(d, date))
+    /** Laenge der Vereinigung mehrerer Zeitintervalle. Ueberlappungen zaehlen nur einmal. */
+    private fun union(iv: List<LongArray>): Long {
+        if (iv.isEmpty()) return 0L
+        val s = iv.sortedBy { it[0] }
+        var total = 0L
+        var curS = s[0][0]
+        var curE = s[0][1]
+        for (i in 1 until s.size) {
+            val a = s[i]
+            if (a[0] <= curE) {
+                if (a[1] > curE) curE = a[1]
+            } else {
+                total += curE - curS
+                curS = a[0]
+                curE = a[1]
+            }
+        }
+        return total + (curE - curS)
+    }
+
+    /**
+     * Tagesbilanz. Unterricht (nur ausgewaehlte Stunden, nur bis jetzt) und sonstige Zeiten
+     * werden als Intervalle vereinigt, damit z. B. eine Anwesenheit per Standort den Unterricht nicht doppelt zaehlt.
+     */
+    fun day(d: Data, date: LocalDate, nowMs: Long): DaySummary {
+        val today = Instant.ofEpochMilli(nowMs).atZone(ZONE).toLocalDate()
+        val ds = dayStart(date)
+        val de = dayStart(date.plusDays(1))
+
+        val lessonIv = ArrayList<LongArray>()
+        if (!date.isAfter(today)) {
+            for (l in d.lessons[date].orEmpty()) {
+                if (!d.counts(l)) continue
+                val s = atMin(date, l.startMin)
+                val e = minOf(atMin(date, l.endMin), nowMs)
+                if (e > s) lessonIv.add(longArrayOf(s, e))
+            }
+        }
+
+        val allIv = ArrayList<LongArray>(lessonIv)
+        val sess = if (d.runningSince != 0L) d.sessions + Session(d.runningSince, nowMs) else d.sessions
+        for (x in sess) {
+            val s = maxOf(x.start, ds)
+            val e = minOf(x.end, de, nowMs)
+            if (e > s) allIv.add(longArrayOf(s, e))
+        }
+
+        val lessonMs = union(lessonIv)
+        val totalMs = union(allIv)
+        return DaySummary(lessonMs, totalMs - lessonMs, sollMs(d, date), holidayName(d, date))
+    }
 
     fun week(d: Data, date: LocalDate, nowMs: Long): WeekSummary {
         val today = LocalDate.now(ZONE)
-        val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val monday = monday(date)
         var ist = 0L
         var soll = 0L
         var sollToDate = 0L

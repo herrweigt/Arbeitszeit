@@ -5,7 +5,11 @@ Schlanke Android-App zur Arbeitszeiterfassung für Lehrkräfte, mit Home-Screen-
 - **Unterricht zählt automatisch** (laut Stundenplan aus WebUntis, per iCal-Link).
 - **Sonstige Arbeitszeit** über Start/Stopp, in der App oder direkt im Widget.
 - **Ferien und Feiertage in Bayern** kommen automatisch von openholidaysapi.org. Dann ist das Tagessoll 0.
-- Wochenübersicht mit Soll, Ist und Saldo. Einzelne Stunden lassen sich als entfallen abhaken.
+- Wochenansicht mit Balken pro Tag: grün = Soll erreicht, rot = darunter, gelb = heute noch offen.
+- Stundenplan der Woche: Stunden antippen schaltet, ob sie zählen. Präsenz zählt standardmäßig nicht, alles andere schon. Überlappende Termine (Präsenz und Vertretung) lassen sich einzeln schalten.
+- Sonstige Arbeitszeit kann auch für vergangene Tage nachgetragen werden.
+- Optional: Arbeitsort per Standort. Ankommen startet, Verlassen beendet die Zeiterfassung. Unterricht und Anwesenheit werden nie doppelt gezählt.
+- Drei Widgets: frei skalierbar, transparent und ein 1x1-Knopf für Start/Ende.
 - Alle Daten bleiben lokal auf dem Gerät.
 
 ## Installation

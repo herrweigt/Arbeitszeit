@@ -10,10 +10,14 @@ data class Lesson(
     val title: String,
     val room: String,
 ) {
-    val key: String get() = "$date|$startMin"
+    /** Eindeutig auch dann, wenn Praesenz und Vertretung im selben Zeitfenster liegen. */
+    val key: String get() = "$date|$startMin|$title|$room"
+
+    /** Praesenz (Kuerzel "Praes") zaehlt standardmaessig nicht als Arbeitszeit. */
+    val isPresence: Boolean get() = title.trim().startsWith("Präs", ignoreCase = true)
 }
 
-/** Eine abgeschlossene, von Hand gestoppte Arbeitszeit (Epoch-Millisekunden). */
+/** Eine abgeschlossene Arbeitszeit ausserhalb des Unterrichts (Epoch-Millisekunden). */
 data class Session(val start: Long, val end: Long)
 
 /** Ferien oder Feiertag (von/bis inklusive). */
@@ -23,11 +27,20 @@ data class Holiday(val from: LocalDate, val to: LocalDate, val name: String)
 class Data(
     val lessons: Map<LocalDate, List<Lesson>>,
     val sessions: List<Session>,
-    val cancelled: Set<String>,
+    /** Stunden, die der Nutzer ausdruecklich abgewaehlt hat. */
+    val off: Set<String>,
+    /** Stunden, die der Nutzer ausdruecklich angewaehlt hat (z. B. eine Praesenz). */
+    val on: Set<String>,
     val holidays: List<Holiday>,
     val runningSince: Long,
     val sollHours: Float,
-)
+) {
+    fun counts(l: Lesson): Boolean = when {
+        l.key in on -> true
+        l.key in off -> false
+        else -> !l.isPresence
+    }
+}
 
 class DaySummary(
     val lessonMs: Long,

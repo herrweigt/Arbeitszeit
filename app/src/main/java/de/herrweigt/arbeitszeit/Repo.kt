@@ -33,6 +33,45 @@ class Repo(context: Context) {
             p.edit().putLong("running", v).apply()
         }
 
+    // --- Arbeitsort (Geofence) ---
+
+    var autoTrack: Boolean
+        get() = p.getBoolean("autoTrack", false)
+        set(v) {
+            p.edit().putBoolean("autoTrack", v).apply()
+        }
+
+    var workRadius: Float
+        get() = p.getFloat("workRadius", 150f)
+        set(v) {
+            p.edit().putFloat("workRadius", v).apply()
+        }
+
+    val workLat: Double? get() = p.getString("workLat", null)?.toDoubleOrNull()
+    val workLon: Double? get() = p.getString("workLon", null)?.toDoubleOrNull()
+
+    fun setWork(lat: Double, lon: Double) {
+        p.edit().putString("workLat", lat.toString()).putString("workLon", lon.toString()).apply()
+    }
+
+    fun clearWork() {
+        p.edit().remove("workLat").remove("workLon").apply()
+    }
+
+    var geoRegisteredAt: Long
+        get() = p.getLong("geoAt", 0L)
+        set(v) {
+            p.edit().putLong("geoAt", v).apply()
+        }
+
+    var geoBootCount: Int
+        get() = p.getInt("geoBoot", -1)
+        set(v) {
+            p.edit().putInt("geoBoot", v).apply()
+        }
+
+    // --- Daten ---
+
     fun load(): Data {
         val lessons = HashMap<LocalDate, List<Lesson>>()
         val o = JSONObject(p.getString("lessons", "{}") ?: "{}")
@@ -49,7 +88,8 @@ class Repo(context: Context) {
         return Data(
             lessons = lessons,
             sessions = sessions(),
-            cancelled = p.getStringSet("cancelled", emptySet())?.toSet() ?: emptySet(),
+            off = p.getStringSet("off", emptySet())?.toSet() ?: emptySet(),
+            on = p.getStringSet("on", emptySet())?.toSet() ?: emptySet(),
             holidays = holidays(),
             runningSince = runningSince,
             sollHours = sollHours,
@@ -69,6 +109,25 @@ class Repo(context: Context) {
         p.edit().putString("lessons", o.toString()).apply()
     }
 
+    /** Kehrt den Zaehlstatus einer einzelnen Stunde um. Standard: alles ausser Praesenz zaehlt. */
+    fun toggleLesson(l: Lesson) {
+        val on = (p.getStringSet("on", emptySet()) ?: emptySet()).toMutableSet()
+        val off = (p.getStringSet("off", emptySet()) ?: emptySet()).toMutableSet()
+        val default = !l.isPresence
+        val current = when {
+            l.key in on -> true
+            l.key in off -> false
+            else -> default
+        }
+        val target = !current
+        on.remove(l.key)
+        off.remove(l.key)
+        if (target != default) {
+            if (target) on.add(l.key) else off.add(l.key)
+        }
+        p.edit().putStringSet("on", on).putStringSet("off", off).apply()
+    }
+
     fun sessions(): List<Session> {
         val a = JSONArray(p.getString("sessions", "[]") ?: "[]")
         val out = ArrayList<Session>()
@@ -85,28 +144,34 @@ class Repo(context: Context) {
         p.edit().putString("sessions", a.toString()).apply()
     }
 
+    fun addSession(s: Session) {
+        saveSessions(sessions() + s)
+    }
+
     fun deleteSession(start: Long) {
         saveSessions(sessions().filter { it.start != start })
     }
 
-    /** Startet oder stoppt die Zeiterfassung. Gibt true zurueck, wenn sie danach laeuft. */
-    fun toggle(now: Long): Boolean {
-        val start = runningSince
-        if (start == 0L) {
-            runningSince = now
-            return true
-        }
-        runningSince = 0L
-        if (now - start >= 60_000L) {
-            saveSessions(sessions() + Session(start, now))
-        }
-        return false
+    fun start(now: Long) {
+        if (runningSince == 0L) runningSince = now
     }
 
-    fun toggleCancelled(key: String) {
-        val set = (p.getStringSet("cancelled", emptySet()) ?: emptySet()).toMutableSet()
-        if (!set.add(key)) set.remove(key)
-        p.edit().putStringSet("cancelled", set).apply()
+    fun stop(now: Long) {
+        val start = runningSince
+        if (start == 0L) return
+        runningSince = 0L
+        if (now - start >= 60_000L) addSession(Session(start, now))
+    }
+
+    /** Startet oder stoppt die Zeiterfassung. Gibt true zurueck, wenn sie danach laeuft. */
+    fun toggle(now: Long): Boolean {
+        return if (runningSince == 0L) {
+            start(now)
+            true
+        } else {
+            stop(now)
+            false
+        }
     }
 
     private fun holidays(): List<Holiday> {

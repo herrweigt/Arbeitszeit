@@ -67,7 +67,7 @@ object Sync {
         }
 
         if (ok) repo.lastSync = System.currentTimeMillis()
-        TimeWidget().updateAll(context)
+        Widgets.updateAll(context)
         SyncReport(parts.joinToString(" · "), ok)
     }
 
