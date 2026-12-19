@@ -45,6 +45,8 @@ fun SettingsScreen(
     geoStatus: String,
     themeMode: Int,
     onTheme: (Int) -> Unit,
+    dynamic: Boolean,
+    onDynamic: (Boolean) -> Unit,
     onSync: () -> Unit,
     onGeoStatus: (String) -> Unit,
     onPickMap: () -> Unit,
@@ -87,8 +89,6 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Einstellungen", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-
         SoftCard {
             Text("Stundenplan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
@@ -233,6 +233,12 @@ fun SettingsScreen(
                     } else {
                         OutlinedButton(onClick = { onTheme(mode) }, modifier = Modifier.weight(1f)) { Text(name) }
                     }
+                }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Systemfarben (Material You)", Modifier.weight(1f))
+                    Switch(checked = dynamic, onCheckedChange = onDynamic)
                 }
             }
         }

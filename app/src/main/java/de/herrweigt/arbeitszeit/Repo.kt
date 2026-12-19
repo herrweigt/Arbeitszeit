@@ -33,11 +33,23 @@ class Repo(context: Context) {
             p.edit().putLong("running", v).apply()
         }
 
+    var dynamicColor: Boolean
+        get() = p.getBoolean("dynamic", false)
+        set(v) {
+            p.edit().putBoolean("dynamic", v).apply()
+        }
+
+    var runningCat: String
+        get() = p.getString("runningCat", "") ?: ""
+        set(v) {
+            p.edit().putString("runningCat", v).apply()
+        }
+
     /** 0 = System, 1 = hell, 2 = dunkel */
     var themeMode: Int
-        get() = p.getInt("theme", 1)
+        get() = p.getInt("theme_mode", 1)
         set(v) {
-            p.edit().putInt("theme", v).apply()
+            p.edit().putInt("theme_mode", v).apply()
         }
 
     // --- Arbeitsort (Geofence) ---
@@ -100,6 +112,7 @@ class Repo(context: Context) {
             holidays = holidays(),
             runningSince = runningSince,
             sollHours = sollHours,
+            runningCat = runningCat,
         )
     }
 
@@ -140,14 +153,14 @@ class Repo(context: Context) {
         val out = ArrayList<Session>()
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
-            out.add(Session(o.getLong("s"), o.getLong("e")))
+            out.add(Session(o.getLong("s"), o.getLong("e"), o.optString("c", "")))
         }
         return out
     }
 
     private fun saveSessions(list: List<Session>) {
         val a = JSONArray()
-        for (s in list) a.put(JSONObject().put("s", s.start).put("e", s.end))
+        for (s in list) a.put(JSONObject().put("s", s.start).put("e", s.end).put("c", s.cat))
         p.edit().putString("sessions", a.toString()).apply()
     }
 
@@ -159,15 +172,23 @@ class Repo(context: Context) {
         saveSessions(sessions().filter { it.start != start })
     }
 
-    fun start(now: Long) {
-        if (runningSince == 0L) runningSince = now
+    fun updateSession(start: Long, cat: String) {
+        saveSessions(sessions().map { if (it.start == start) it.copy(cat = cat) else it })
+    }
+
+    fun start(now: Long, cat: String = "") {
+        if (runningSince == 0L) {
+            runningCat = cat
+            runningSince = now
+        }
     }
 
     fun stop(now: Long) {
         val start = runningSince
         if (start == 0L) return
         runningSince = 0L
-        if (now - start >= 60_000L) addSession(Session(start, now))
+        if (now - start >= 60_000L) addSession(Session(start, now, runningCat))
+        runningCat = ""
     }
 
     /** Startet oder stoppt die Zeiterfassung. Gibt true zurueck, wenn sie danach laeuft. */

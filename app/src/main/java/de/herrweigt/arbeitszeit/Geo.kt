@@ -121,7 +121,7 @@ class GeofenceReceiver : BroadcastReceiver() {
         val repo = Repo(context)
         val now = System.currentTimeMillis()
         when (event.geofenceTransition) {
-            Geofence.GEOFENCE_TRANSITION_ENTER -> repo.start(now)
+            Geofence.GEOFENCE_TRANSITION_ENTER -> repo.start(now, Cats.ANWESENHEIT)
             Geofence.GEOFENCE_TRANSITION_EXIT -> repo.stop(now)
         }
         val result = goAsync()

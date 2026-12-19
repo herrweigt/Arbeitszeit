@@ -1,5 +1,11 @@
 package de.herrweigt.arbeitszeit
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,9 +60,9 @@ val DAY_NAMES = arrayOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 fun SoftCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(Modifier.padding(16.dp), content = content)
     }
@@ -65,7 +71,7 @@ fun SoftCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
 /** Kleine, gut sichtbare Wochensumme: gruen innerhalb des Wochensolls, rot darueber. */
 @Composable
 fun WeekChip(week: WeekSummary) {
-    val color = if (week.ist > week.soll) AppColors.red else AppColors.green
+    val color = if (week.ist > week.soll) overColor() else okColor()
     Surface(shape = RoundedCornerShape(50), color = color.copy(alpha = 0.15f)) {
         Text(
             "Woche ${Calc.fmt(week.ist)} / ${Calc.fmt(week.soll)} h",
@@ -78,154 +84,6 @@ fun WeekChip(week: WeekSummary) {
     }
 }
 
-/** Sieben Tage der Woche zum schnellen Umschalten. */
-@Composable
-fun DayStrip(monday: LocalDate, selected: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "‹",
-            modifier = Modifier
-                .clickable { onSelect(selected.minusDays(7)) }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            fontSize = 26.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        for (i in 0 until 7) {
-            val d = monday.plusDays(i.toLong())
-            val sel = d == selected
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 2.dp)
-                    .background(
-                        if (sel) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        RoundedCornerShape(16.dp),
-                    )
-                    .clickable { onSelect(d) }
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    DAY_NAMES[i],
-                    fontSize = 12.sp,
-                    color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "${d.dayOfMonth}",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                )
-                Box(
-                    Modifier
-                        .size(5.dp)
-                        .background(
-                            if (d == today) {
-                                if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
-                            } else {
-                                Color.Transparent
-                            },
-                            CircleShape,
-                        ),
-                )
-            }
-        }
-        Text(
-            "›",
-            modifier = Modifier
-                .clickable { onSelect(selected.plusDays(7)) }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            fontSize = 26.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** Grosse Tageskarte. Blau/Tuerkis solange das Soll nicht ueberschritten ist, sonst Rot/Orange. */
-@Composable
-fun HeroCard(
-    day: DaySummary,
-    title: String,
-    isToday: Boolean,
-    running: Boolean,
-    runningSince: Long,
-    now: Long,
-    onToggle: () -> Unit,
-) {
-    val over = day.total > day.sollMs
-    val brush = if (over) {
-        Brush.linearGradient(listOf(AppColors.red, AppColors.orange))
-    } else {
-        Brush.linearGradient(listOf(AppColors.blue, AppColors.teal))
-    }
-    val frac = when {
-        day.sollMs > 0L -> (day.total.toFloat() / day.sollMs).coerceIn(0f, 1f)
-        day.total > 0L -> 1f
-        else -> 0f
-    }
-    val white = Color.White
-    val free = day.freeName
-
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .background(brush, RoundedCornerShape(28.dp))
-            .padding(20.dp),
-    ) {
-        Column {
-            Text(title, color = white.copy(alpha = 0.85f), fontSize = 14.sp)
-            Text(Calc.fmt(day.total) + " h", color = white, fontSize = 52.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Soll ${Calc.fmt(day.sollMs)} h" +
-                    (if (free != null) " · $free" else "") +
-                    (if (over) " · ${Calc.fmt(day.total - day.sollMs)} darüber" else ""),
-                color = white.copy(alpha = 0.9f),
-                fontSize = 14.sp,
-            )
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .background(white.copy(alpha = 0.28f), RoundedCornerShape(4.dp)),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(frac)
-                        .fillMaxHeight()
-                        .background(white, RoundedCornerShape(4.dp)),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Unterricht ${Calc.fmt(day.lessonMs)} · Sonstiges ${Calc.fmt(day.workMs)}",
-                color = white.copy(alpha = 0.9f),
-                fontSize = 13.sp,
-            )
-            if (isToday) {
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = onToggle,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = white,
-                        contentColor = if (running) Color(0xFFC62828) else Color(0xFF1F4FD8),
-                    ),
-                ) {
-                    Text(
-                        if (running) "Ende · läuft ${Calc.fmtSec(now - runningSince)}" else "Arbeitszeit starten",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
-    }
-}
-
 private fun parseHm(s: String): Int? {
     val m = Regex("^(\\d{1,2})[:.](\\d{2})$").find(s.trim()) ?: return null
     val h = m.groupValues[1].toInt()
@@ -233,30 +91,55 @@ private fun parseHm(s: String): Int? {
     return if (h in 0..23 && mi in 0..59) h * 60 + mi else null
 }
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (c in Cats.choices) {
+            FilterChip(
+                selected = Cats.label(selected) == c,
+                onClick = { onSelect(c) },
+                label = { Text(c) },
+                leadingIcon = { Box(Modifier.size(10.dp).background(Cats.color(c), CircleShape)) },
+            )
+        }
+    }
+}
+
 @Composable
 fun AddDialog(date: LocalDate, onDismiss: () -> Unit, onAdd: (Session) -> Unit) {
     var from by remember { mutableStateOf("14:00") }
     var to by remember { mutableStateOf("15:00") }
+    var cat by remember { mutableStateOf(Cats.SONSTIGES) }
     var error by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Zeit nachtragen") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(date.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.GERMAN)))
-                OutlinedTextField(
-                    value = from,
-                    onValueChange = { from = it },
-                    label = { Text("Von (HH:mm)") },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = to,
-                    onValueChange = { to = it },
-                    label = { Text("Bis (HH:mm)") },
-                    singleLine = true,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = from,
+                        onValueChange = { from = it },
+                        label = { Text("Von") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = to,
+                        onValueChange = { to = it },
+                        label = { Text("Bis") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Text("Kategorie", style = MaterialTheme.typography.labelLarge)
+                CategoryChips(cat) { cat = it }
                 if (error.isNotBlank()) {
                     Text(error, color = MaterialTheme.colorScheme.error)
                 }
@@ -272,12 +155,26 @@ fun AddDialog(date: LocalDate, onDismiss: () -> Unit, onAdd: (Session) -> Unit) 
                     } else if (b <= a) {
                         error = "Das Ende muss nach dem Beginn liegen."
                     } else {
-                        onAdd(Session(Calc.atMin(date, a), Calc.atMin(date, b)))
+                        onAdd(Session(Calc.atMin(date, a), Calc.atMin(date, b), cat))
                     }
                 },
             ) { Text("Hinzufügen") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    )
+}
+
+@Composable
+fun SessionCatDialog(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kategorie wählen") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                CategoryChips(current) { onPick(it) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )
 }
 
@@ -290,6 +187,8 @@ fun WeekChart(data: Data, monday: LocalDate, selected: LocalDate, now: Long, onS
     val maxMs = maxOf(sums.maxOf { maxOf(it.total, it.sollMs) }, 8L * 3_600_000L)
     val chartH = 130f
     val neutral = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val okC = okColor()
+    val overC = overColor()
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for ((i, d) in days.withIndex()) {
@@ -297,8 +196,8 @@ fun WeekChart(data: Data, monday: LocalDate, selected: LocalDate, now: Long, onS
             val over = s.total > s.sollMs
             val color = when {
                 s.total == 0L -> neutral
-                over -> AppColors.red
-                else -> AppColors.green
+                over -> overC
+                else -> okC
             }
             val frac = (s.total.toFloat() / maxMs).coerceIn(0f, 1f)
             val sollFrac = (s.sollMs.toFloat() / maxMs).coerceIn(0f, 1f)
@@ -345,7 +244,7 @@ fun WeekChart(data: Data, monday: LocalDate, selected: LocalDate, now: Long, onS
                 )
                 Text(Calc.fmt(s.total), fontSize = 12.sp, maxLines = 1)
                 if (over) {
-                    Text("+" + Calc.fmt(s.total - s.sollMs), fontSize = 10.sp, color = AppColors.red, maxLines = 1)
+                    Text("+" + Calc.fmt(s.total - s.sollMs), fontSize = 10.sp, color = overC, maxLines = 1)
                 } else {
                     Text(" ", fontSize = 10.sp)
                 }
@@ -354,7 +253,7 @@ fun WeekChart(data: Data, monday: LocalDate, selected: LocalDate, now: Long, onS
     }
     Spacer(Modifier.height(6.dp))
     Text(
-        "Grün: innerhalb des Tagessolls · Rot: Soll überschritten · Strich: Tagessoll",
+        "Grün: im Soll · Rot: darüber · Strich: Tagessoll",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

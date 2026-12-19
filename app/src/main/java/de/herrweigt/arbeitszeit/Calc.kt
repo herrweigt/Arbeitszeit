@@ -97,6 +97,78 @@ object Calc {
         return WeekSummary(ist, soll, sollToDate)
     }
 
+    private fun mergeIv(iv: List<LongArray>): MutableList<LongArray> {
+        val out = ArrayList<LongArray>()
+        for (a in iv.sortedBy { it[0] }) {
+            val last = out.lastOrNull()
+            if (last != null && a[0] <= last[1]) {
+                if (a[1] > last[1]) last[1] = a[1]
+            } else {
+                out.add(longArrayOf(a[0], a[1]))
+            }
+        }
+        return out
+    }
+
+    private fun freeLength(iv: LongArray, taken: List<LongArray>): Long {
+        var cursor = iv[0]
+        var free = 0L
+        for (t in taken) {
+            if (t[1] <= cursor) continue
+            if (t[0] >= iv[1]) break
+            if (t[0] > cursor) free += t[0] - cursor
+            cursor = maxOf(cursor, t[1])
+        }
+        if (cursor < iv[1]) free += iv[1] - cursor
+        return free
+    }
+
+    /** Zeit je Kategorie fuer einen Tag. Unterricht zuerst, Ueberlappungen zaehlen nur einmal. */
+    fun categories(d: Data, date: LocalDate, nowMs: Long): Map<String, Long> {
+        val today = Instant.ofEpochMilli(nowMs).atZone(ZONE).toLocalDate()
+        val ds = dayStart(date)
+        val de = dayStart(date.plusDays(1))
+        val result = LinkedHashMap<String, Long>()
+
+        val lessonIv = ArrayList<LongArray>()
+        if (!date.isAfter(today)) {
+            for (l in d.lessons[date].orEmpty()) {
+                if (!d.counts(l)) continue
+                val s = atMin(date, l.startMin)
+                val e = minOf(atMin(date, l.endMin), nowMs)
+                if (e > s) lessonIv.add(longArrayOf(s, e))
+            }
+        }
+        var taken = mergeIv(lessonIv)
+        val lessonMs = taken.sumOf { it[1] - it[0] }
+        if (lessonMs > 0L) result[Cats.UNTERRICHT] = lessonMs
+
+        val sess = if (d.runningSince != 0L) d.sessions + Session(d.runningSince, nowMs, d.runningCat) else d.sessions
+        for (x in sess.sortedBy { it.start }) {
+            val s = maxOf(x.start, ds)
+            val e = minOf(x.end, de, nowMs)
+            if (e <= s) continue
+            val free = freeLength(longArrayOf(s, e), taken)
+            if (free > 0L) {
+                val key = Cats.label(x.cat)
+                result[key] = (result[key] ?: 0L) + free
+                val next = taken.toMutableList()
+                next.add(longArrayOf(s, e))
+                taken = mergeIv(next)
+            }
+        }
+        return result
+    }
+
+    fun weekCategories(d: Data, date: LocalDate, nowMs: Long): Map<String, Long> {
+        val monday = monday(date)
+        val sum = LinkedHashMap<String, Long>()
+        for (i in 0 until 7) {
+            for ((k, v) in categories(d, monday.plusDays(i.toLong()), nowMs)) sum[k] = (sum[k] ?: 0L) + v
+        }
+        return sum
+    }
+
     fun fmt(ms: Long): String {
         val m = ms / 60_000L
         return "%d:%02d".format(m / 60, m % 60)

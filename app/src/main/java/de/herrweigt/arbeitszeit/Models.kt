@@ -18,7 +18,7 @@ data class Lesson(
 }
 
 /** Eine abgeschlossene Arbeitszeit ausserhalb des Unterrichts (Epoch-Millisekunden). */
-data class Session(val start: Long, val end: Long)
+data class Session(val start: Long, val end: Long, val cat: String = "")
 
 /** Ferien oder Feiertag (von/bis inklusive). */
 data class Holiday(val from: LocalDate, val to: LocalDate, val name: String)
@@ -34,6 +34,8 @@ class Data(
     val holidays: List<Holiday>,
     val runningSince: Long,
     val sollHours: Float,
+    /** Kategorie der gerade laufenden Zeit. */
+    val runningCat: String = "",
 ) {
     fun counts(l: Lesson): Boolean = when {
         l.key in on -> true
