@@ -1,0 +1,32 @@
+package de.herrweigt.arbeitszeit
+
+import android.content.Context
+import androidx.glance.appwidget.updateAll
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
+
+/** Alle 15 Minuten: Widget auffrischen, bei Bedarf (alle 6 Stunden) Stundenplan und Ferien neu laden. */
+class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val repo = Repo(applicationContext)
+        val stale = System.currentTimeMillis() - repo.lastSync > 6 * 3_600_000L
+        if (stale && repo.icalUrl.isNotBlank()) {
+            Sync.run(applicationContext)
+        } else {
+            TimeWidget().updateAll(applicationContext)
+        }
+        return Result.success()
+    }
+}
+
+object Scheduler {
+    fun ensure(context: Context) {
+        val request = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).build()
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniquePeriodicWork("sync", ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+}
