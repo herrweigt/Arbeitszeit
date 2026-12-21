@@ -31,12 +31,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -84,13 +84,6 @@ fun WeekChip(week: WeekSummary) {
     }
 }
 
-private fun parseHm(s: String): Int? {
-    val m = Regex("^(\\d{1,2})[:.](\\d{2})$").find(s.trim()) ?: return null
-    val h = m.groupValues[1].toInt()
-    val mi = m.groupValues[2].toInt()
-    return if (h in 0..23 && mi in 0..59) h * 60 + mi else null
-}
-
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
@@ -111,8 +104,14 @@ fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
 
 @Composable
 fun AddDialog(date: LocalDate, onDismiss: () -> Unit, onAdd: (Session) -> Unit) {
-    var from by remember { mutableStateOf("14:00") }
-    var to by remember { mutableStateOf("15:00") }
+    // Fuer heute: die letzte Stunde bis jetzt (auf 5 Minuten gerundet), sonst 14 bis 15 Uhr.
+    val defaults = remember(date) {
+        val z = java.time.ZonedDateTime.now(Calc.ZONE)
+        val end = (z.hour * 60 + z.minute) / 5 * 5
+        if (date == z.toLocalDate() && end >= 60) end - 60 to end else 14 * 60 to 15 * 60
+    }
+    var from by remember { mutableIntStateOf(defaults.first) }
+    var to by remember { mutableIntStateOf(defaults.second) }
     var cat by remember { mutableStateOf(Cats.SONSTIGES) }
     var error by remember { mutableStateOf("") }
 
@@ -123,21 +122,22 @@ fun AddDialog(date: LocalDate, onDismiss: () -> Unit, onAdd: (Session) -> Unit) 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(date.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.GERMAN)))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = from,
-                        onValueChange = { from = it },
-                        label = { Text("Von") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = to,
-                        onValueChange = { to = it },
-                        label = { Text("Bis") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
+                    TimeField("Von", from, Modifier.weight(1f)) {
+                        // Dauer beibehalten, wenn der Beginn verschoben wird
+                        val length = (to - from).coerceAtLeast(15)
+                        from = it
+                        to = minOf(it + length, 23 * 60 + 59)
+                        error = ""
+                    }
+                    TimeField("Bis", to, Modifier.weight(1f)) {
+                        to = it
+                        error = ""
+                    }
                 }
+                Text(
+                    "Dauer " + Calc.fmt((to - from).coerceAtLeast(0) * 60_000L) + " h",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text("Kategorie", style = MaterialTheme.typography.labelLarge)
                 CategoryChips(cat) { cat = it }
                 if (error.isNotBlank()) {
@@ -148,14 +148,10 @@ fun AddDialog(date: LocalDate, onDismiss: () -> Unit, onAdd: (Session) -> Unit) 
         confirmButton = {
             TextButton(
                 onClick = {
-                    val a = parseHm(from)
-                    val b = parseHm(to)
-                    if (a == null || b == null) {
-                        error = "Bitte Uhrzeiten als HH:mm eingeben."
-                    } else if (b <= a) {
+                    if (to <= from) {
                         error = "Das Ende muss nach dem Beginn liegen."
                     } else {
-                        onAdd(Session(Calc.atMin(date, a), Calc.atMin(date, b), cat))
+                        onAdd(Session(Calc.atMin(date, from), Calc.atMin(date, to), cat))
                     }
                 },
             ) { Text("Hinzufügen") }

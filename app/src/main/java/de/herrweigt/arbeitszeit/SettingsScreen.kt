@@ -281,7 +281,7 @@ fun SettingsScreen(
 @Composable
 private fun ReminderRow(repo: Repo, key: String, title: String, hint: String, onEnabled: () -> Unit) {
     var on by remember { mutableStateOf(repo.remOn(key)) }
-    var time by remember { mutableStateOf(Reminders.fmtMin(repo.remTime(key, Reminders.defaults.getValue(key)))) }
+    var time by remember { mutableIntStateOf(repo.remTime(key, Reminders.defaults.getValue(key))) }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -298,16 +298,10 @@ private fun ReminderRow(repo: Repo, key: String, title: String, hint: String, on
             )
         }
         if (on) {
-            OutlinedTextField(
-                value = time,
-                onValueChange = {
-                    time = it
-                    Reminders.parseMin(it)?.let { m -> repo.setRemTime(key, m) }
-                },
-                label = { Text("Uhrzeit (HH:mm)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            )
+            TimeField("Uhrzeit", time) {
+                time = it
+                repo.setRemTime(key, it)
+            }
         }
     }
 }
