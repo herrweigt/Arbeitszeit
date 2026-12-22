@@ -103,6 +103,7 @@ fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddDialog(data: Data, date: LocalDate, onDismiss: () -> Unit, onAdd: (Session) -> Unit) {
     // Fuer heute: die letzte Stunde bis jetzt (auf 5 Minuten gerundet), sonst 17 bis 18 Uhr.
