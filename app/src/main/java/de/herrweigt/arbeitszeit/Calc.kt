@@ -144,7 +144,7 @@ object Calc {
         if (lessonMs > 0L) result[Cats.UNTERRICHT] = lessonMs
 
         val sess = if (d.runningSince != 0L) d.sessions + Session(d.runningSince, nowMs, d.runningCat) else d.sessions
-        for (x in sess.sortedBy { it.start }) {
+        for (x in sess.sortedWith(compareBy({ Cats.label(it.cat) == Cats.ANWESENHEIT }, { it.start }))) {
             val s = maxOf(x.start, ds)
             val e = minOf(x.end, de, nowMs)
             if (e <= s) continue

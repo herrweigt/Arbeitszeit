@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -103,15 +104,17 @@ fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
-fun AddDialog(date: LocalDate, onDismiss: () -> Unit, onAdd: (Session) -> Unit) {
-    // Fuer heute: die letzte Stunde bis jetzt (auf 5 Minuten gerundet), sonst 14 bis 15 Uhr.
+fun AddDialog(data: Data, date: LocalDate, onDismiss: () -> Unit, onAdd: (Session) -> Unit) {
+    // Fuer heute: die letzte Stunde bis jetzt (auf 5 Minuten gerundet), sonst 17 bis 18 Uhr.
     val defaults = remember(date) {
         val z = java.time.ZonedDateTime.now(Calc.ZONE)
         val end = (z.hour * 60 + z.minute) / 5 * 5
-        if (date == z.toLocalDate() && end >= 60) end - 60 to end else 14 * 60 to 15 * 60
+        if (date == z.toLocalDate() && end >= 60) end - 60 to end else 17 * 60 to 18 * 60
     }
     var from by remember { mutableIntStateOf(defaults.first) }
     var to by remember { mutableIntStateOf(defaults.second) }
+    /** Summe der angetippten Schnellknoepfe, 0 = keiner. */
+    var quick by remember { mutableIntStateOf(0) }
     var cat by remember { mutableStateOf(Cats.SONSTIGES) }
     var error by remember { mutableStateOf("") }
 
@@ -121,23 +124,58 @@ fun AddDialog(date: LocalDate, onDismiss: () -> Unit, onAdd: (Session) -> Unit) 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(date.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.GERMAN)))
+                Text("Dauer schnell addieren", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((minutes, name) in listOf(15 to "+15 min", 30 to "+30 min", 45 to "+45 min", 60 to "+1 h")) {
+                        FilledTonalButton(
+                            onClick = {
+                                quick = minOf(quick + minutes, 12 * 60)
+                                val slot = QuickTime.slot(data, date, System.currentTimeMillis(), defaults.second, quick)
+                                from = slot.first
+                                to = slot.second
+                                error = ""
+                            },
+                        ) { Text(name) }
+                    }
+                    if (quick > 0) {
+                        TextButton(
+                            onClick = {
+                                quick = 0
+                                from = defaults.first
+                                to = defaults.second
+                            },
+                        ) { Text("Zurücksetzen") }
+                    }
+                }
+                Text(
+                    "Dauer " + Calc.fmt((to - from).coerceAtLeast(0) * 60_000L) + " h",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TimeField("Von", from, Modifier.weight(1f)) {
                         // Dauer beibehalten, wenn der Beginn verschoben wird
                         val length = (to - from).coerceAtLeast(15)
+                        quick = 0
                         from = it
                         to = minOf(it + length, 23 * 60 + 59)
                         error = ""
                     }
                     TimeField("Bis", to, Modifier.weight(1f)) {
+                        quick = 0
                         to = it
                         error = ""
                     }
                 }
-                Text(
-                    "Dauer " + Calc.fmt((to - from).coerceAtLeast(0) * 60_000L) + " h",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                val doubled = QuickTime.overlap(data, date, System.currentTimeMillis(), from, to)
+                if (doubled > 0) {
+                    Text(
+                        Calc.fmt(doubled * 60_000L) + " h davon sind schon als Unterricht, Anwesenheit oder andere " +
+                            "Zeit erfasst und zählen nicht doppelt.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Text("Kategorie", style = MaterialTheme.typography.labelLarge)
                 CategoryChips(cat) { cat = it }
                 if (error.isNotBlank()) {

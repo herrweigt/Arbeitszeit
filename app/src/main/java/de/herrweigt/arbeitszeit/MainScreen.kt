@@ -333,6 +333,7 @@ fun MainScreen(
 
     if (showAdd) {
         AddDialog(
+            data = data,
             date = date,
             onDismiss = { showAdd = false },
             onAdd = {
