@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TextClock xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/day_date"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:fontFamily="sans-serif-medium"
-    android:format12Hour="EEE, d. MMMM"
+    android:format12Hour="EEE, d. MMM"
     android:format24Hour="EEE, d. MMMM"
     android:includeFontPadding="false"
     android:maxLines="1"

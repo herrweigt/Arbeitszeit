@@ -63,7 +63,7 @@ import java.time.format.DateTimeFormatter
  * Tages-Widget. Der Hintergrund ist immer durchsichtig, nur Bereiche mit Inhalt bekommen eine Flaeche:
  * - Arbeitszeit: Start/Ende-Knopf, an Arbeitstagen mit Uebersicht
  * - morgens: Uhr, Wetterverlauf, Stundenplan, alle Termine
- * - tagsueber: Uhr, Termine kurz vor Beginn, Sprung zum Claude-Verbrauch
+ * - tagsueber: Uhr, Termine kurz vor Beginn, laufende und kommende Stunden
  * - abends und nachts: nur die Uhr (und Termine kurz vor Beginn)
  */
 class DayWidget : GlanceAppWidget() {
@@ -105,24 +105,31 @@ private fun DayRoot(context: Context) {
     }
     val below = size.height.value - 58f * scale - workH
 
+    val narrow = size.width.value < 300f * scale
+    val untis = open(context, "untis")
+    val allRows = DayPlan.lessons(data.lessons[DayPlan.date(now)].orEmpty())
+    val plan = when (phase) {
+        DayPhase.MORNING -> allRows
+        DayPhase.DAY -> DayPlan.remaining(allRows, now)
+        DayPhase.QUIET -> emptyList()
+    }.map { r ->
+        val l = r.lesson
+        val room = if (l.room.isBlank()) "" else " · ${l.room}"
+        Line(
+            "%02d:%02d".format(l.startMin / 60, l.startMin % 60),
+            (if (r.substitution) "Vertretung: " else "") + l.title + room,
+            if (r.substitution) SUBST else INK,
+            untis,
+        )
+    }
+
     Column(modifier = GlanceModifier.fillMaxSize()) {
-        ClockRow(context)
+        ClockRow(context, size.width.value / scale)
         if (work != WorkView.NONE) {
-            WorkRow(context, data, now, work)
+            WorkRow(context, data, now, work, narrow)
             Spacer(GlanceModifier.height(8.dp))
         }
         if (phase == DayPhase.MORNING) {
-            val untis = open(context, "untis")
-            val plan = DayPlan.lessons(data.lessons[DayPlan.date(now)].orEmpty()).map { r ->
-                val l = r.lesson
-                val room = if (l.room.isBlank()) "" else " · ${l.room}"
-                Line(
-                    "%02d:%02d".format(l.startMin / 60, l.startMin % 60),
-                    (if (r.substitution) "Vertretung: " else "") + l.title + room,
-                    if (r.substitution) SUBST else INK,
-                    untis,
-                )
-            }
             val hours = DayPlan.weatherToday(Weather.load(context), now)
             val wide = size.width.value >= 270f
             val both = plan.isNotEmpty() && events.isNotEmpty()
@@ -161,18 +168,28 @@ private fun DayRoot(context: Context) {
         } else {
             var rest = below
             if (events.isNotEmpty()) {
-                val cap = capacity(rest, rowH).coerceAtMost(4)
+                // Dem Stundenplan bleibt Platz fuer mindestens eine Stunde.
+                val reserve = if (plan.isNotEmpty()) 28f + rowH * 2 else 0f
+                val cap = capacity(rest - reserve, rowH).coerceAtMost(4)
                 ListCard("Gleich", events, cap, open(context, "calendar"), GlanceModifier.fillMaxWidth())
                 Spacer(GlanceModifier.height(8.dp))
                 rest -= 28f + rowH * (minOf(cap, events.size) + 1)
             }
-            if (phase == DayPhase.DAY && rest >= 16f + rowH) {
+            if (plan.isNotEmpty() && rest >= 20f + rowH * 2) {
+                ListCard("Stundenplan", plan, capacity(rest, rowH), untis, GlanceModifier.fillMaxWidth())
+            } else if (plan.isNotEmpty() && rest >= 16f + rowH) {
+                // Flaches Widget: nur die laufende oder naechste Stunde, ohne Ueberschrift
+                val more = if (plan.size > 1) "  +${plan.size - 1}" else ""
                 Box(
-                    modifier = GlanceModifier.background(CARD).cornerRadius(16.dp)
-                        .clickable(open(context, "claude"))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = GlanceModifier.fillMaxWidth().background(CARD).cornerRadius(16.dp)
+                        .clickable(untis).padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
-                    Text("Claude-Verbrauch öffnen", style = TextStyle(color = SOFT, fontSize = 13.sp), maxLines = 1)
+                    val l = plan.first()
+                    Text(
+                        "${l.time}  ${l.text}$more",
+                        style = TextStyle(color = l.color, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -184,21 +201,31 @@ private fun capacity(height: Float, rowH: Float): Int = ((height - 20f) / rowH -
 
 /** Die Uhr laeuft im System (TextClock) und braucht keine Aktualisierung durch die App. */
 @Composable
-private fun ClockRow(context: Context) {
+private fun ClockRow(context: Context, widthSp: Float) {
+    // Neben der Uhr muss das Datum in jeder Breite vollstaendig Platz haben.
+    val format = when {
+        widthSp >= 300f -> "EEE, d. MMMM"
+        widthSp >= 215f -> "EEE, d. MMM"
+        else -> "d. MMM"
+    }
+    val date = RemoteViews(context.packageName, R.layout.day_date).apply {
+        setCharSequence(R.id.day_date, "setFormat24Hour", format)
+        setCharSequence(R.id.day_date, "setFormat12Hour", format)
+    }
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = GlanceModifier.clickable(open(context, "clock"))) {
             AndroidRemoteViews(RemoteViews(context.packageName, R.layout.day_clock))
         }
         Spacer(GlanceModifier.defaultWeight())
         Box(modifier = GlanceModifier.clickable(open(context, "calendar"))) {
-            AndroidRemoteViews(RemoteViews(context.packageName, R.layout.day_date))
+            AndroidRemoteViews(date)
         }
     }
 }
 
 /** Steht immer direkt unter der Uhr, damit der Knopf nicht wandert. */
 @Composable
-private fun WorkRow(context: Context, data: Data, now: Long, view: WorkView) {
+private fun WorkRow(context: Context, data: Data, now: Long, view: WorkView, narrow: Boolean) {
     val running = data.runningSince != 0L
     val since = if (running) {
         "läuft seit " + Instant.ofEpochMilli(data.runningSince).atZone(Calc.ZONE).format(HM)
@@ -206,13 +233,15 @@ private fun WorkRow(context: Context, data: Data, now: Long, view: WorkView) {
         null
     }
     if (view == WorkView.BUTTON && since == null) {
-        WorkButton(false)
+        WorkButton(false, narrow)
         return
     }
     val today = DayPlan.date(now)
     val day = Calc.day(data, today, now)
-    val first = "Heute ${Calc.fmt(day.total)}" + if (day.sollMs > 0L) " von ${Calc.fmt(day.sollMs)} h" else " h"
-    val second = since ?: Calc.week(data, today, now).let { "Woche ${Calc.fmt(it.ist)} von ${Calc.fmt(it.soll)} h" }
+    fun part(ist: Long, soll: Long) =
+        if (narrow) "${Calc.fmt(ist)} / ${Calc.fmt(soll)}" else "${Calc.fmt(ist)} von ${Calc.fmt(soll)} h"
+    val first = "Heute " + if (day.sollMs > 0L) part(day.total, day.sollMs) else "${Calc.fmt(day.total)} h"
+    val second = since ?: Calc.week(data, today, now).let { "Woche " + part(it.ist, it.soll) }
     Row(
         modifier = GlanceModifier.fillMaxWidth().background(CARD).cornerRadius(16.dp)
             .clickable(open(context, "work")).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -223,14 +252,14 @@ private fun WorkRow(context: Context, data: Data, now: Long, view: WorkView) {
             Text(second, style = TextStyle(color = SOFT, fontSize = 12.sp), maxLines = 1)
         }
         Spacer(GlanceModifier.width(8.dp))
-        WorkButton(running)
+        WorkButton(running, narrow)
     }
 }
 
 @Composable
-private fun WorkButton(running: Boolean) {
+private fun WorkButton(running: Boolean, narrow: Boolean) {
     Box(
-        modifier = GlanceModifier.width(84.dp).height(36.dp)
+        modifier = GlanceModifier.width(if (narrow) 74.dp else 84.dp).height(36.dp)
             .background(ColorProvider(if (running) Color(0xFFC0392B) else Color(0xFF23786D)))
             .cornerRadius(18.dp)
             .clickable(actionRunCallback<ToggleAction>()),
@@ -323,7 +352,6 @@ class OpenActivity : Activity() {
             "untis" -> listOf(app("com.grupet.web.app"), web("https://webuntis.com"))
             "weather" -> listOf(app("de.dwd.warnapp"), web("https://www.dwd.de"))
             "work" -> listOf(Intent(this, MainActivity::class.java))
-            "claude" -> listOf(web("https://claude.ai/settings/usage"), app("com.anthropic.claude"))
             else -> emptyList()
         }
         val opened = options.filterNotNull().any {
@@ -359,7 +387,7 @@ object DayTick {
         }
         val repo = Repo(ctx)
         val now = System.currentTimeMillis()
-        val at = DayPlan.nextChange(DayCalendar.load(ctx, now), now, repo.dayMorningEnd, repo.dayLead)
+        val at = DayPlan.nextChange(DayCalendar.load(ctx, now), repo.load().lessons[DayPlan.date(now)].orEmpty(), now, repo.dayMorningEnd, repo.dayLead)
         val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
         if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)

@@ -72,10 +72,15 @@ object DayPlan {
         else -> WorkView.BUTTON
     }
 
+    /** Tagsueber nur noch die laufende und die kommenden Stunden. Nach der letzten Stunde ist der Plan leer. */
+    fun remaining(rows: List<PlanRow>, now: Long): List<PlanRow> =
+        rows.filter { Calc.atMin(it.lesson.date, it.lesson.endMin) > now }
+
     /** Naechster Zeitpunkt, zu dem sich die Anzeige aendert. */
-    fun nextChange(all: List<DayEvent>, now: Long, morningEnd: Int, leadMin: Int): Long {
+    fun nextChange(all: List<DayEvent>, lessons: List<Lesson>, now: Long, morningEnd: Int, leadMin: Int): Long {
         val today = date(now)
         val times = ArrayList<Long>()
+        for (l in lessons) times.add(Calc.atMin(l.date, l.endMin))
         for (d in listOf(today, today.plusDays(1))) {
             for (m in listOf(MORNING_START, morningEnd, QUIET_START)) times.add(Calc.atMin(d, m))
         }
