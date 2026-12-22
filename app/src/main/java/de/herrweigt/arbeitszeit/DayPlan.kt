@@ -1,0 +1,96 @@
+package de.herrweigt.arbeitszeit
+
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.math.roundToInt
+
+/** Ein Kalendertermin. Ganztaegige Termine beginnen um 0 Uhr Ortszeit. */
+data class DayEvent(val id: Long, val title: String, val start: Long, val end: Long, val allDay: Boolean)
+
+/** Wetter einer Stunde: Temperatur zum Zeitpunkt, Niederschlag aus der Stunde davor. */
+data class HourWeather(val at: Long, val temp: Double, val rain: Double)
+
+/** Eine Zeile im Stundenplan des Tages-Widgets. */
+data class PlanRow(val lesson: Lesson, val substitution: Boolean)
+
+enum class DayPhase { MORNING, DAY, QUIET }
+
+/** Entscheidet, was das Tages-Widget wann zeigt. Bewusst ohne Android-Abhaengigkeiten. */
+object DayPlan {
+    const val MORNING_START = 5 * 60
+    const val QUIET_START = 20 * 60
+    const val DEFAULT_MORNING_END = 8 * 60
+    const val DEFAULT_LEAD = 30
+
+    /** So lange bleibt ein Termin nach seinem Beginn noch sichtbar. */
+    private const val GRACE_MS = 10 * 60_000L
+
+    fun date(now: Long): LocalDate = Instant.ofEpochMilli(now).atZone(Calc.ZONE).toLocalDate()
+
+    fun phase(now: Long, morningEnd: Int): DayPhase {
+        val z = Instant.ofEpochMilli(now).atZone(Calc.ZONE)
+        val min = z.hour * 60 + z.minute
+        return when {
+            min in MORNING_START until morningEnd -> DayPhase.MORNING
+            min in MORNING_START until QUIET_START -> DayPhase.DAY
+            else -> DayPhase.QUIET
+        }
+    }
+
+    /** Morgens alle heutigen Termine, sonst nur solche, die gleich beginnen. */
+    fun events(all: List<DayEvent>, now: Long, phase: DayPhase, leadMin: Int): List<DayEvent> {
+        val sorted = all.sortedWith(compareBy({ !it.allDay }, { it.start }))
+        if (phase == DayPhase.MORNING) {
+            val dayEnd = Calc.dayStart(date(now).plusDays(1))
+            return sorted.filter { it.end > now && it.start < dayEnd }
+        }
+        return sorted.filter { !it.allDay && now >= it.start - leadMin * 60_000L && now < hideAt(it) }
+    }
+
+    private fun hideAt(e: DayEvent): Long = maxOf(e.start + 60_000L, minOf(e.end, e.start + GRACE_MS))
+
+    /** Liegt eine andere Stunde auf einer Praesenz, ist sie eine Vertretung und ersetzt diese in der Anzeige. */
+    fun lessons(all: List<Lesson>): List<PlanRow> {
+        fun overlap(a: Lesson, b: Lesson) = a.startMin < b.endMin && b.startMin < a.endMin
+        val presence = all.filter { it.isPresence }
+        val real = all.filter { !it.isPresence }
+        return all.sortedBy { it.startMin }
+            .filter { l -> !l.isPresence || real.none { overlap(it, l) } }
+            .map { l -> PlanRow(l, !l.isPresence && presence.any { overlap(it, l) }) }
+    }
+
+    /** Naechster Zeitpunkt, zu dem sich die Anzeige aendert. */
+    fun nextChange(all: List<DayEvent>, now: Long, morningEnd: Int, leadMin: Int): Long {
+        val today = date(now)
+        val times = ArrayList<Long>()
+        for (d in listOf(today, today.plusDays(1))) {
+            for (m in listOf(MORNING_START, morningEnd, QUIET_START)) times.add(Calc.atMin(d, m))
+        }
+        for (e in all) if (!e.allDay) {
+            times.add(e.start - leadMin * 60_000L)
+            times.add(hideAt(e))
+        }
+        return times.filter { it > now }.min()
+    }
+
+    /** Stunden von jetzt (volle Stunde) bis 21 Uhr. */
+    fun weatherToday(all: List<HourWeather>, now: Long): List<HourWeather> {
+        val end = Calc.atMin(date(now), 21 * 60)
+        return all.filter { it.at > now - 3_600_000L && it.at <= end }.sortedBy { it.at }
+    }
+
+    /** Kurzfassung, z. B. "3 bis 8 °C · Regen ab 14 Uhr, 4 mm". */
+    fun weatherText(hours: List<HourWeather>): String {
+        if (hours.isEmpty()) return ""
+        val lo = hours.minOf { it.temp }.roundToInt()
+        val hi = hours.maxOf { it.temp }.roundToInt()
+        val range = if (lo == hi) "$lo °C" else "$lo bis $hi °C"
+        val wet = hours.drop(1).filter { it.rain >= 0.1 }
+        if (wet.isEmpty()) return "$range · trocken"
+        val sum = wet.sumOf { it.rain }
+        // Der Wert gilt fuer die Stunde davor, also beginnt der Niederschlag eine Stunde frueher.
+        val from = Instant.ofEpochMilli(wet.first().at - 3_600_000L).atZone(Calc.ZONE).hour
+        val amount = if (sum < 1.0) "unter 1 mm" else "${sum.roundToInt()} mm"
+        return "$range · Niederschlag ab $from Uhr, $amount"
+    }
+}

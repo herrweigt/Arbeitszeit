@@ -7,4 +7,6 @@
     <string name="widget_label">Arbeitszeit</string>
     <string name="widget_label_transparent">Arbeitszeit (transparent)</string>
     <string name="widget_label_tile">Arbeitszeit Start/Ende (1x1)</string>
+    <string name="widget_label_day">Mein Tag</string>
+    <string name="widget_desc_day">Uhr, Wetterverlauf, Stundenplan und Termine passend zur Tageszeit. Leere Bereiche bleiben durchsichtig.</string>
 </resources>

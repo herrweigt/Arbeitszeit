@@ -2,8 +2,12 @@ package de.herrweigt.arbeitszeit
 
 import android.content.Context
 import androidx.glance.appwidget.updateAll
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -23,7 +27,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         } catch (e: Exception) {
             // Erinnerungen duerfen den Abgleich nie verhindern.
         }
-        val stale = System.currentTimeMillis() - repo.lastSync > 6 * 3_600_000L
+        val now = System.currentTimeMillis()
+        val day = DayTick.placed(applicationContext)
+        if (day) Weather.refreshIfStale(applicationContext)
+        // Mit Tages-Widget den Plan morgens stuendlich laden, damit Vertretungen auftauchen.
+        val morning = day && DayPlan.phase(now, repo.dayMorningEnd) == DayPhase.MORNING
+        val stale = now - repo.lastSync > (if (morning) 1 else 6) * 3_600_000L
         if (stale && repo.icalUrl.isNotBlank()) {
             Sync.run(applicationContext)
         } else {
@@ -38,5 +47,14 @@ object Scheduler {
         val request = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniquePeriodicWork("sync", ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    /** Einmal sofort abgleichen, sobald Netz da ist. */
+    fun now(context: Context) {
+        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("sync_now", ExistingWorkPolicy.KEEP, request)
     }
 }

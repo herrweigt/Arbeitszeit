@@ -65,7 +65,7 @@ open class TimeWidget(private val style: Int = STYLE_NORMAL) : GlanceAppWidget()
     }
 }
 
-private val TICK = longPreferencesKey("tick")
+internal val TICK = longPreferencesKey("tick")
 
 /** Liest die Daten bei jeder Zusammensetzung neu; der Zaehler im Widget-Status loest die Aktualisierung aus. */
 @Composable
@@ -90,12 +90,13 @@ class TimeWidgetTile : TimeWidget(STYLE_TILE)
 object Widgets {
     suspend fun updateAll(context: Context) {
         val mgr = GlanceAppWidgetManager(context)
-        for (w in listOf<GlanceAppWidget>(TimeWidget(), TimeWidgetTransparent(), TimeWidgetTile())) {
+        for (w in listOf<GlanceAppWidget>(TimeWidget(), TimeWidgetTransparent(), TimeWidgetTile(), DayWidget())) {
             for (id in mgr.getGlanceIds(w.javaClass)) {
                 updateAppWidgetState(context, id) { it[TICK] = System.nanoTime() }
                 w.update(context, id)
             }
         }
+        DayTick.schedule(context)
     }
 }
 

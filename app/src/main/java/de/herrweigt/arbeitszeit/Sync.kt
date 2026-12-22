@@ -71,7 +71,7 @@ object Sync {
         SyncReport(parts.joinToString(" · "), ok)
     }
 
-    private fun httpGet(url: String, accept: String?): String {
+    internal fun httpGet(url: String, accept: String?): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 20_000

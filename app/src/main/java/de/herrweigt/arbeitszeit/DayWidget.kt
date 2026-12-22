@@ -1,0 +1,331 @@
+package de.herrweigt.arbeitszeit
+
+import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.widget.RemoteViews
+import android.widget.Toast
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
+import androidx.glance.action.Action
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.AndroidRemoteViews
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.currentState
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.state.GlanceStateDefinition
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+
+/**
+ * Tages-Widget. Der Hintergrund ist immer durchsichtig, nur Bereiche mit Inhalt bekommen eine Flaeche:
+ * - morgens: Uhr, Wetterverlauf, Stundenplan, alle Termine
+ * - tagsueber: Uhr, Termine kurz vor Beginn, Sprung zum Claude-Verbrauch
+ * - abends und nachts: nur die Uhr (und Termine kurz vor Beginn)
+ */
+class DayWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent { DayRoot(context) }
+    }
+}
+
+private val INK = ColorProvider(Color(0xFFFFFFFF))
+private val SOFT = ColorProvider(Color(0xFFD5E0EA))
+private val SUBST = ColorProvider(Color(0xFFFFD166))
+private val CARD = ColorProvider(Color(0xB3101820))
+private val HM = DateTimeFormatter.ofPattern("HH:mm")
+
+/** Eine Textzeile: Uhrzeit, Titel, Farbe, Ziel beim Antippen. */
+private class Line(val time: String, val text: String, val color: ColorProvider, val tap: Action)
+
+@Composable
+private fun DayRoot(context: Context) {
+    currentState<Preferences>()[TICK]
+    val size = LocalSize.current
+    val repo = Repo(context)
+    val now = System.currentTimeMillis()
+    val phase = DayPlan.phase(now, repo.dayMorningEnd)
+    val events = DayPlan.events(DayCalendar.load(context, now), now, phase, repo.dayLead).map { eventLine(context, it) }
+
+    // Zeilen wachsen mit der Schriftgroesse des Systems
+    val scale = context.resources.configuration.fontScale.coerceIn(0.85f, 2f)
+    val rowH = 19f * scale
+    val below = size.height.value - 58f * scale
+
+    Column(modifier = GlanceModifier.fillMaxSize()) {
+        ClockRow(context)
+        if (phase == DayPhase.MORNING) {
+            val untis = open(context, "untis")
+            val plan = DayPlan.lessons(repo.load().lessons[DayPlan.date(now)].orEmpty()).map { r ->
+                val l = r.lesson
+                val room = if (l.room.isBlank()) "" else " · ${l.room}"
+                Line(
+                    "%02d:%02d".format(l.startMin / 60, l.startMin % 60),
+                    (if (r.substitution) "Vertretung: " else "") + l.title + room,
+                    if (r.substitution) SUBST else INK,
+                    untis,
+                )
+            }
+            val hours = DayPlan.weatherToday(Weather.load(context), now)
+            val wide = size.width.value >= 270f
+            val both = plan.isNotEmpty() && events.isNotEmpty()
+            val rows = when {
+                both && !wide -> plan.size + events.size + 2
+                else -> maxOf(plan.size, events.size)
+            }
+            val listWish = if (rows == 0) 0f else 20f + rowH * (rows + 1)
+            val listMin = if (rows == 0) 0f else 20f + rowH * 3
+            val header = 20f + rowH
+            // Der Verlauf bekommt mindestens 64 dp, sofern daneben noch zwei Zeilen Liste passen.
+            var chart = (below - header - 8f - listWish).coerceIn(64f, 120f)
+            if (hours.size < 3 || below - header - 8f - chart < listMin) chart = 0f
+            var rest = below
+
+            if (hours.isNotEmpty() && below >= header) {
+                WeatherCard(context, hours, size.width.value - 20f, chart)
+                Spacer(GlanceModifier.height(8.dp))
+                rest -= header + chart + 8f
+            }
+            if (both && wide) {
+                val cap = capacity(rest, rowH)
+                Row(modifier = GlanceModifier.fillMaxWidth()) {
+                    ListCard("Stundenplan", plan, cap, untis, GlanceModifier.defaultWeight())
+                    Spacer(GlanceModifier.width(8.dp))
+                    ListCard("Termine", events, cap, open(context, "calendar"), GlanceModifier.defaultWeight())
+                }
+            } else {
+                val half = if (both) (rest - 8f) / 2 else rest
+                if (plan.isNotEmpty()) ListCard("Stundenplan", plan, capacity(half, rowH), untis, GlanceModifier.fillMaxWidth())
+                if (both) Spacer(GlanceModifier.height(8.dp))
+                if (events.isNotEmpty()) {
+                    ListCard("Termine", events, capacity(half, rowH), open(context, "calendar"), GlanceModifier.fillMaxWidth())
+                }
+            }
+        } else {
+            var rest = below
+            if (events.isNotEmpty()) {
+                val cap = capacity(rest, rowH).coerceAtMost(4)
+                ListCard("Gleich", events, cap, open(context, "calendar"), GlanceModifier.fillMaxWidth())
+                Spacer(GlanceModifier.height(8.dp))
+                rest -= 28f + rowH * (minOf(cap, events.size) + 1)
+            }
+            if (phase == DayPhase.DAY && rest >= 16f + rowH) {
+                Box(
+                    modifier = GlanceModifier.background(CARD).cornerRadius(16.dp)
+                        .clickable(open(context, "claude"))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text("Claude-Verbrauch öffnen", style = TextStyle(color = SOFT, fontSize = 13.sp), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Zeilen, die unter die Ueberschrift einer Karte passen. Glance erlaubt hoechstens 10 Kinder je Spalte. */
+private fun capacity(height: Float, rowH: Float): Int = ((height - 20f) / rowH - 1).toInt().coerceIn(1, 8)
+
+/** Die Uhr laeuft im System (TextClock) und braucht keine Aktualisierung durch die App. */
+@Composable
+private fun ClockRow(context: Context) {
+    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = GlanceModifier.clickable(open(context, "clock"))) {
+            AndroidRemoteViews(RemoteViews(context.packageName, R.layout.day_clock))
+        }
+        Spacer(GlanceModifier.defaultWeight())
+        Box(modifier = GlanceModifier.clickable(open(context, "calendar"))) {
+            AndroidRemoteViews(RemoteViews(context.packageName, R.layout.day_date))
+        }
+    }
+}
+
+@Composable
+private fun WeatherCard(context: Context, hours: List<HourWeather>, widthDp: Float, chartDp: Float) {
+    Column(
+        modifier = GlanceModifier.fillMaxWidth().background(CARD).cornerRadius(16.dp)
+            .clickable(open(context, "weather")).padding(10.dp),
+    ) {
+        val text = DayPlan.weatherText(hours)
+        Text(text, style = TextStyle(color = INK, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+        if (chartDp > 0f) {
+            val bmp = WeatherChart.draw(hours, widthDp, chartDp, context.resources.displayMetrics.density)
+            Image(
+                provider = ImageProvider(bmp),
+                contentDescription = "Wetterverlauf: $text",
+                modifier = GlanceModifier.fillMaxWidth().height(chartDp.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ListCard(title: String, lines: List<Line>, cap: Int, tap: Action, modifier: GlanceModifier) {
+    // Passt nicht alles, wird die letzte Zeile zum Hinweis auf den Rest.
+    val shown = if (lines.size <= cap) lines else lines.take(maxOf(1, cap - 1))
+    val hidden = lines.size - shown.size
+    Column(modifier = modifier.background(CARD).cornerRadius(16.dp).clickable(tap).padding(10.dp)) {
+        val head = if (hidden > 0 && cap == 1) "$title (${lines.size})" else title
+        Text(head, style = TextStyle(color = SOFT, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        for (l in shown) {
+            Row(modifier = GlanceModifier.fillMaxWidth().clickable(l.tap)) {
+                if (l.time.isNotEmpty()) {
+                    Text(l.time, style = TextStyle(color = SOFT, fontSize = 13.sp), maxLines = 1)
+                    Spacer(GlanceModifier.width(6.dp))
+                }
+                Text(
+                    l.text,
+                    modifier = GlanceModifier.defaultWeight(),
+                    style = TextStyle(color = l.color, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                )
+            }
+        }
+        if (hidden > 0 && cap > 1) {
+            Text("+$hidden weitere", style = TextStyle(color = SOFT, fontSize = 12.sp), maxLines = 1)
+        }
+    }
+}
+
+private fun eventLine(context: Context, e: DayEvent): Line {
+    val time = if (e.allDay) "" else Instant.ofEpochMilli(e.start).atZone(Calc.ZONE).format(HM)
+    return Line(time, e.title, INK, open(context, "event", "?id=${e.id}&b=${e.start}&e=${e.end}"))
+}
+
+/** Jedes Ziel hat eine eigene Adresse, sonst wuerde Android die Klicks zusammenlegen. */
+private fun open(context: Context, target: String, query: String = ""): Action = actionStartActivity(
+    Intent(context, OpenActivity::class.java)
+        .setData(Uri.parse("arbeitszeit://open/$target$query"))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+)
+
+/** Unsichtbare Zwischenstation: oeffnet die passende App oder, wenn sie fehlt, deren Webseite. */
+class OpenActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val data = intent.data
+        val now = System.currentTimeMillis()
+        val day = Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/$now"))
+        val options: List<Intent?> = when (data?.lastPathSegment) {
+            "clock" -> listOf(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+            "event" -> {
+                val id = data.getQueryParameter("id")?.toLongOrNull() ?: 0L
+                val view = Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id))
+                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, data.getQueryParameter("b")?.toLongOrNull() ?: now)
+                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, data.getQueryParameter("e")?.toLongOrNull() ?: now)
+                listOf(view, day)
+            }
+            "calendar" -> listOf(day)
+            "untis" -> listOf(app("com.grupet.web.app"), web("https://webuntis.com"))
+            "weather" -> listOf(app("de.dwd.warnapp"), web("https://www.dwd.de"))
+            "claude" -> listOf(web("https://claude.ai/settings/usage"), app("com.anthropic.claude"))
+            else -> emptyList()
+        }
+        val opened = options.filterNotNull().any {
+            try {
+                startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+        if (!opened) Toast.makeText(this, "Keine passende App gefunden", Toast.LENGTH_SHORT).show()
+        finish()
+    }
+
+    private fun app(pkg: String): Intent? = packageManager.getLaunchIntentForPackage(pkg)
+    private fun web(url: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+}
+
+/** Weckt das Widget genau dann, wenn sich seine Anzeige aendert. */
+object DayTick {
+    fun placed(ctx: Context): Boolean = AppWidgetManager.getInstance(ctx)
+        .getAppWidgetIds(ComponentName(ctx, DayWidgetReceiver::class.java)).isNotEmpty()
+
+    fun schedule(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(
+            ctx, 77, Intent(ctx, DayTickReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (!placed(ctx)) {
+            am.cancel(pi)
+            return
+        }
+        val repo = Repo(ctx)
+        val now = System.currentTimeMillis()
+        val at = DayPlan.nextChange(DayCalendar.load(ctx, now), now, repo.dayMorningEnd, repo.dayLead)
+        val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+    }
+}
+
+class DayTickReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        // Laedt Wetter und Stundenplan nach, sobald Netz da ist
+        Scheduler.now(app)
+        val result = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                Widgets.updateAll(app)
+            } finally {
+                result.finish()
+            }
+        }
+    }
+}
+
+class DayWidgetReceiver : BaseWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = DayWidget()
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        DayTick.schedule(context)
+        Scheduler.now(context)
+    }
+}

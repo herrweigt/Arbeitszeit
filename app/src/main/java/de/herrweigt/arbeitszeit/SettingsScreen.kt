@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -255,6 +257,8 @@ fun SettingsScreen(
             }
         }
 
+        DayWidgetCard(repo)
+
         SoftCard {
             Text("Darstellung", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
@@ -275,6 +279,61 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun DayWidgetCard(repo: Repo) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var calendar by remember { mutableStateOf(DayCalendar.allowed(ctx)) }
+    var end by remember { mutableIntStateOf(repo.dayMorningEnd) }
+    var lead by remember { mutableIntStateOf(repo.dayLead) }
+    fun refresh() {
+        scope.launch { Widgets.updateAll(ctx) }
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        calendar = it
+        refresh()
+    }
+    SoftCard {
+        Text("Widget „Mein Tag“", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        if (calendar) {
+            Text("Kalenderzugriff: erteilt")
+        } else {
+            Button(
+                onClick = { launcher.launch(Manifest.permission.READ_CALENDAR) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Kalenderzugriff erlauben") }
+        }
+        TimeField("Morgenansicht bis", end) {
+            repo.dayMorningEnd = it
+            end = repo.dayMorningEnd
+            refresh()
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Termine vorher anzeigen (Minuten)")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (m in listOf(15, 30, 60)) {
+                val pick = {
+                    lead = m
+                    repo.dayLead = m
+                    refresh()
+                }
+                if (lead == m) {
+                    Button(onClick = pick, modifier = Modifier.weight(1f)) { Text("$m") }
+                } else {
+                    OutlinedButton(onClick = pick, modifier = Modifier.weight(1f)) { Text("$m") }
+                }
+            }
+        }
+        Text(
+            "Das Wetter gilt für deinen Arbeitsort, ohne Arbeitsort für Putzbrunn. Daten: DWD über Open-Meteo.com " +
+                "(CC BY 4.0). Termine bleiben auf dem Gerät.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

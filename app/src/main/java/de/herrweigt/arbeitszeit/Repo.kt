@@ -89,6 +89,34 @@ class Repo(context: Context) {
             p.edit().putInt("geoBoot", v).apply()
         }
 
+    // --- Tages-Widget ---
+
+    var weatherJson: String
+        get() = p.getString("weather", "") ?: ""
+        set(v) {
+            p.edit().putString("weather", v).apply()
+        }
+
+    var weatherAt: Long
+        get() = p.getLong("weatherAt", 0L)
+        set(v) {
+            p.edit().putLong("weatherAt", v).apply()
+        }
+
+    /** Ende der Morgenansicht in Minuten seit Mitternacht. */
+    var dayMorningEnd: Int
+        get() = p.getInt("dayMorningEnd", DayPlan.DEFAULT_MORNING_END)
+        set(v) {
+            p.edit().putInt("dayMorningEnd", v.coerceIn(DayPlan.MORNING_START + 30, DayPlan.QUIET_START - 60)).apply()
+        }
+
+    /** So viele Minuten vor Beginn erscheint ein Termin. */
+    var dayLead: Int
+        get() = p.getInt("dayLead", DayPlan.DEFAULT_LEAD)
+        set(v) {
+            p.edit().putInt("dayLead", v).apply()
+        }
+
     // --- Daten ---
 
     fun load(): Data {
