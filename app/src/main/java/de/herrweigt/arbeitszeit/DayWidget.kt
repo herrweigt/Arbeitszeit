@@ -31,6 +31,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -60,6 +61,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Tages-Widget. Der Hintergrund ist immer durchsichtig, nur Bereiche mit Inhalt bekommen eine Flaeche:
+ * - Arbeitszeit: Start/Ende-Knopf, an Arbeitstagen mit Uebersicht
  * - morgens: Uhr, Wetterverlauf, Stundenplan, alle Termine
  * - tagsueber: Uhr, Termine kurz vor Beginn, Sprung zum Claude-Verbrauch
  * - abends und nachts: nur die Uhr (und Termine kurz vor Beginn)
@@ -94,13 +96,24 @@ private fun DayRoot(context: Context) {
     // Zeilen wachsen mit der Schriftgroesse des Systems
     val scale = context.resources.configuration.fontScale.coerceIn(0.85f, 2f)
     val rowH = 19f * scale
-    val below = size.height.value - 58f * scale
+    val data = repo.load()
+    val work = DayPlan.work(phase, Calc.sollMs(data, DayPlan.date(now)) > 0L, data.runningSince != 0L)
+    val workH = when {
+        work == WorkView.NONE -> 0f
+        work == WorkView.OVERVIEW || data.runningSince != 0L -> maxOf(36f, 34f * scale) + 24f
+        else -> 44f
+    }
+    val below = size.height.value - 58f * scale - workH
 
     Column(modifier = GlanceModifier.fillMaxSize()) {
         ClockRow(context)
+        if (work != WorkView.NONE) {
+            WorkRow(context, data, now, work)
+            Spacer(GlanceModifier.height(8.dp))
+        }
         if (phase == DayPhase.MORNING) {
             val untis = open(context, "untis")
-            val plan = DayPlan.lessons(repo.load().lessons[DayPlan.date(now)].orEmpty()).map { r ->
+            val plan = DayPlan.lessons(data.lessons[DayPlan.date(now)].orEmpty()).map { r ->
                 val l = r.lesson
                 val room = if (l.room.isBlank()) "" else " · ${l.room}"
                 Line(
@@ -183,6 +196,54 @@ private fun ClockRow(context: Context) {
     }
 }
 
+/** Steht immer direkt unter der Uhr, damit der Knopf nicht wandert. */
+@Composable
+private fun WorkRow(context: Context, data: Data, now: Long, view: WorkView) {
+    val running = data.runningSince != 0L
+    val since = if (running) {
+        "läuft seit " + Instant.ofEpochMilli(data.runningSince).atZone(Calc.ZONE).format(HM)
+    } else {
+        null
+    }
+    if (view == WorkView.BUTTON && since == null) {
+        WorkButton(false)
+        return
+    }
+    val today = DayPlan.date(now)
+    val day = Calc.day(data, today, now)
+    val first = "Heute ${Calc.fmt(day.total)}" + if (day.sollMs > 0L) " von ${Calc.fmt(day.sollMs)} h" else " h"
+    val second = since ?: Calc.week(data, today, now).let { "Woche ${Calc.fmt(it.ist)} von ${Calc.fmt(it.soll)} h" }
+    Row(
+        modifier = GlanceModifier.fillMaxWidth().background(CARD).cornerRadius(16.dp)
+            .clickable(open(context, "work")).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = GlanceModifier.defaultWeight()) {
+            Text(first, style = TextStyle(color = INK, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(second, style = TextStyle(color = SOFT, fontSize = 12.sp), maxLines = 1)
+        }
+        Spacer(GlanceModifier.width(8.dp))
+        WorkButton(running)
+    }
+}
+
+@Composable
+private fun WorkButton(running: Boolean) {
+    Box(
+        modifier = GlanceModifier.width(84.dp).height(36.dp)
+            .background(ColorProvider(if (running) Color(0xFFC0392B) else Color(0xFF23786D)))
+            .cornerRadius(18.dp)
+            .clickable(actionRunCallback<ToggleAction>()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (running) "■ Ende" else "▶ Start",
+            style = TextStyle(color = INK, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 private fun WeatherCard(context: Context, hours: List<HourWeather>, widthDp: Float, chartDp: Float) {
     Column(
@@ -261,6 +322,7 @@ class OpenActivity : Activity() {
             "calendar" -> listOf(day)
             "untis" -> listOf(app("com.grupet.web.app"), web("https://webuntis.com"))
             "weather" -> listOf(app("de.dwd.warnapp"), web("https://www.dwd.de"))
+            "work" -> listOf(Intent(this, MainActivity::class.java))
             "claude" -> listOf(web("https://claude.ai/settings/usage"), app("com.anthropic.claude"))
             else -> emptyList()
         }

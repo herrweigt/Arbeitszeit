@@ -15,6 +15,9 @@ data class PlanRow(val lesson: Lesson, val substitution: Boolean)
 
 enum class DayPhase { MORNING, DAY, QUIET }
 
+/** Arbeitszeit im Tages-Widget: gar nicht, nur der Knopf oder Knopf mit Uebersicht. */
+enum class WorkView { NONE, BUTTON, OVERVIEW }
+
 /** Entscheidet, was das Tages-Widget wann zeigt. Bewusst ohne Android-Abhaengigkeiten. */
 object DayPlan {
     const val MORNING_START = 5 * 60
@@ -57,6 +60,16 @@ object DayPlan {
         return all.sortedBy { it.startMin }
             .filter { l -> !l.isPresence || real.none { overlap(it, l) } }
             .map { l -> PlanRow(l, !l.isPresence && presence.any { overlap(it, l) }) }
+    }
+
+    /**
+     * Die Uebersicht erscheint nur an Arbeitstagen, der Knopf auch in den Ferien (z. B. fuer Korrekturen).
+     * Laeuft die Zeit, bleibt der Knopf zu jeder Uhrzeit stehen, damit man sie beenden kann.
+     */
+    fun work(phase: DayPhase, workday: Boolean, running: Boolean): WorkView = when {
+        phase == DayPhase.QUIET && !running -> WorkView.NONE
+        workday -> WorkView.OVERVIEW
+        else -> WorkView.BUTTON
     }
 
     /** Naechster Zeitpunkt, zu dem sich die Anzeige aendert. */

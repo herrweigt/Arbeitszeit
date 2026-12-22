@@ -8,6 +8,6 @@
     android:minResizeHeight="50dp"
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="4"
-    android:targetCellHeight="4"
+    android:targetCellHeight="5"
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen" />
