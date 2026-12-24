@@ -64,12 +64,12 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 /**
- * Tages-Widget. Der Hintergrund ist immer durchsichtig, nur Bereiche mit Inhalt bekommen eine Flaeche:
+ * Tages-Widget. Nur morgens haben die Bereiche eine Flaeche, danach steht Text direkt auf dem Hintergrundbild:
  * - Arbeitszeit (morgens unter dem Wetter): Start/Ende-Knopf, an Arbeitstagen mit Uebersicht
  * - morgens: Uhr, Wetterverlauf, Stundenplan, alle Termine
  * - tagsueber: Uhr, Termine kurz vor Beginn, laufende und kommende Stunden
  * - abends und nachts: nur die Uhr (und Termine kurz vor Beginn)
- * Flach gezogen (etwa zwei Zeilen) wird daraus eine Kompaktansicht ohne Flaechen, aehnlich wie Googles "At a Glance".
+ * Flach gezogen (etwa zwei Zeilen) gilt die Ansicht ohne Flaechen auch morgens.
  */
 class DayWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
@@ -128,11 +128,14 @@ private fun DayRoot(context: Context) {
         )
     }
 
-    if (size.height.value < COMPACT_BELOW) {
+    // Nach der Morgenansicht steht in jeder Groesse nur noch Text auf dem Hintergrundbild
+    val tall = size.height.value >= COMPACT_BELOW
+    if (!tall || phase != DayPhase.MORNING) {
         val lines = ArrayList<Line>()
         if (data.runningSince != 0L) {
             val since = Instant.ofEpochMilli(data.runningSince).atZone(Calc.ZONE).format(HM)
-            lines.add(Line("", "läuft seit $since", INK, open(context, "work")))
+            val today = Calc.fmt(Calc.day(data, DayPlan.date(now), now).total)
+            lines.add(Line("", "läuft seit $since · heute $today", INK, open(context, "work")))
         }
         // Was gleich beginnt, zuerst; danach die laufende oder naechste Stunde
         val soon = DayPlan.events(DayCalendar.load(context, now), now, DayPhase.DAY, repo.dayLead)
@@ -142,12 +145,19 @@ private fun DayRoot(context: Context) {
             val hours = Weather.load(context).firstOrNull()?.hours.orEmpty()
             val left = DayPlan.remaining(allRows, now).size
             val next = plan.takeLast(left)
-            next.firstOrNull()?.let { lines.add(it) }
+            lines.addAll(if (tall) next.take(3) else next.take(1))
             DayPlan.rainText(DayPlan.weatherToday(hours, now))?.let {
                 lines.add(Line("", it, INK, open(context, "weather")))
             }
             lines.addAll(events.filter { e -> soon.none { it.time == e.time && it.text == e.text } })
-            lines.addAll(next.drop(1))
+            if (work == WorkView.OVERVIEW && data.runningSince == 0L) {
+                val day = Calc.day(data, DayPlan.date(now), now)
+                val week = Calc.week(data, DayPlan.date(now), now)
+                val text = "Heute ${Calc.fmt(day.total)} / ${Calc.fmt(day.sollMs)}" +
+                    if (narrow) "" else " · Woche ${Calc.fmt(week.ist)} / ${Calc.fmt(week.soll)}"
+                lines.add(Line("", text, INK, open(context, "work")))
+            }
+            if (!tall) lines.addAll(next.drop(1))
         }
         Compact(context, lines, work, data.runningSince != 0L, narrow, size.width.value / scale, size.height.value, scale, now)
         return
@@ -155,83 +165,50 @@ private fun DayRoot(context: Context) {
 
     Column(modifier = GlanceModifier.fillMaxSize()) {
         ClockRow(context, size.width.value / scale)
-        if (phase != DayPhase.MORNING && work != WorkView.NONE) {
+        val places = Weather.load(context)
+        val active = if (places.size > 1 && repo.weatherAltDay == DayPlan.date(now).toString()) 1 else 0
+        val hours = DayPlan.weatherToday(places.getOrNull(active)?.hours.orEmpty(), now)
+        val names = places.mapIndexed { i, p -> p.name.ifBlank { if (i == 0) "Hier" else "Arbeitsort" } }
+        val wide = size.width.value >= 270f
+        val both = plan.isNotEmpty() && events.isNotEmpty()
+        val rows = when {
+            both && !wide -> plan.size + events.size + 2
+            else -> maxOf(plan.size, events.size)
+        }
+        val listWish = if (rows == 0) 0f else 20f + rowH * (rows + 1)
+        val listMin = if (rows == 0) 0f else 20f + rowH * 3
+        val header = 20f + rowH * 2 + when (names.size) {
+            0 -> 0f
+            1 -> 16f * scale
+            else -> 36f
+        }
+        // Der Verlauf bekommt mindestens 84 dp, sofern daneben noch zwei Zeilen Liste passen.
+        var chart = (below - header - 8f - listWish).coerceIn(84f, 130f)
+        if (hours.size < 3 || below - header - 8f - chart < listMin) chart = 0f
+        var rest = below
+
+        if (hours.isNotEmpty() && below >= header) {
+            WeatherCard(context, names, active, hours, size.width.value - 20f, chart)
+            Spacer(GlanceModifier.height(8.dp))
+            rest -= header + chart + 8f
+        }
+        if (work != WorkView.NONE) {
             WorkRow(context, data, now, work, narrow)
             Spacer(GlanceModifier.height(8.dp))
         }
-        if (phase == DayPhase.MORNING) {
-            val places = Weather.load(context)
-            val active = if (places.size > 1 && repo.weatherAltDay == DayPlan.date(now).toString()) 1 else 0
-            val hours = DayPlan.weatherToday(places.getOrNull(active)?.hours.orEmpty(), now)
-            val names = places.mapIndexed { i, p -> p.name.ifBlank { if (i == 0) "Hier" else "Arbeitsort" } }
-            val wide = size.width.value >= 270f
-            val both = plan.isNotEmpty() && events.isNotEmpty()
-            val rows = when {
-                both && !wide -> plan.size + events.size + 2
-                else -> maxOf(plan.size, events.size)
-            }
-            val listWish = if (rows == 0) 0f else 20f + rowH * (rows + 1)
-            val listMin = if (rows == 0) 0f else 20f + rowH * 3
-            val header = 20f + rowH * 2 + when (names.size) {
-                0 -> 0f
-                1 -> 16f * scale
-                else -> 36f
-            }
-            // Der Verlauf bekommt mindestens 84 dp, sofern daneben noch zwei Zeilen Liste passen.
-            var chart = (below - header - 8f - listWish).coerceIn(84f, 130f)
-            if (hours.size < 3 || below - header - 8f - chart < listMin) chart = 0f
-            var rest = below
-
-            if (hours.isNotEmpty() && below >= header) {
-                WeatherCard(context, names, active, hours, size.width.value - 20f, chart)
-                Spacer(GlanceModifier.height(8.dp))
-                rest -= header + chart + 8f
-            }
-            if (work != WorkView.NONE) {
-                WorkRow(context, data, now, work, narrow)
-                Spacer(GlanceModifier.height(8.dp))
-            }
-            if (both && wide) {
-                val cap = capacity(rest, rowH)
-                Row(modifier = GlanceModifier.fillMaxWidth()) {
-                    ListCard("Stundenplan", plan, cap, untis, GlanceModifier.defaultWeight())
-                    Spacer(GlanceModifier.width(8.dp))
-                    ListCard("Termine", events, cap, open(context, "calendar"), GlanceModifier.defaultWeight())
-                }
-            } else {
-                val half = if (both) (rest - 8f) / 2 else rest
-                if (plan.isNotEmpty()) ListCard("Stundenplan", plan, capacity(half, rowH), untis, GlanceModifier.fillMaxWidth())
-                if (both) Spacer(GlanceModifier.height(8.dp))
-                if (events.isNotEmpty()) {
-                    ListCard("Termine", events, capacity(half, rowH), open(context, "calendar"), GlanceModifier.fillMaxWidth())
-                }
+        if (both && wide) {
+            val cap = capacity(rest, rowH)
+            Row(modifier = GlanceModifier.fillMaxWidth()) {
+                ListCard("Stundenplan", plan, cap, untis, GlanceModifier.defaultWeight())
+                Spacer(GlanceModifier.width(8.dp))
+                ListCard("Termine", events, cap, open(context, "calendar"), GlanceModifier.defaultWeight())
             }
         } else {
-            var rest = below
+            val half = if (both) (rest - 8f) / 2 else rest
+            if (plan.isNotEmpty()) ListCard("Stundenplan", plan, capacity(half, rowH), untis, GlanceModifier.fillMaxWidth())
+            if (both) Spacer(GlanceModifier.height(8.dp))
             if (events.isNotEmpty()) {
-                // Dem Stundenplan bleibt Platz fuer mindestens eine Stunde.
-                val reserve = if (plan.isNotEmpty()) 28f + rowH * 2 else 0f
-                val cap = capacity(rest - reserve, rowH).coerceAtMost(4)
-                ListCard("Gleich", events, cap, open(context, "calendar"), GlanceModifier.fillMaxWidth())
-                Spacer(GlanceModifier.height(8.dp))
-                rest -= 28f + rowH * (minOf(cap, events.size) + 1)
-            }
-            if (plan.isNotEmpty() && rest >= 20f + rowH * 2) {
-                ListCard("Stundenplan", plan, capacity(rest, rowH), untis, GlanceModifier.fillMaxWidth())
-            } else if (plan.isNotEmpty() && rest >= 16f + rowH) {
-                // Flaches Widget: nur die laufende oder naechste Stunde, ohne Ueberschrift
-                val more = if (plan.size > 1) "  +${plan.size - 1}" else ""
-                Box(
-                    modifier = GlanceModifier.fillMaxWidth().background(CARD).cornerRadius(16.dp)
-                        .clickable(untis).padding(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    val l = plan.first()
-                    Text(
-                        "${l.time}  ${l.text}$more",
-                        style = TextStyle(color = l.color, fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                        maxLines = 1,
-                    )
-                }
+                ListCard("Termine", events, capacity(half, rowH), open(context, "calendar"), GlanceModifier.fillMaxWidth())
             }
         }
     }
@@ -252,11 +229,11 @@ private fun Compact(
     context: Context, lines: List<Line>, work: WorkView, running: Boolean, narrow: Boolean,
     widthSp: Float, heightDp: Float, scale: Float, now: Long,
 ) {
-    val fit = ((heightDp - (clockSp(widthSp) * 1.2f + 10f) * scale) / (22f * scale)).toInt().coerceIn(1, 5)
+    val fit = ((heightDp - (clockSp(widthSp) * 1.2f + 10f) * scale) / (22f * scale)).toInt().coerceIn(1, 6)
     val weather = DayPlan.weatherNow(Weather.load(context).firstOrNull()?.hours.orEmpty(), now)
     Column(modifier = GlanceModifier.fillMaxSize()) {
         ClockRow(context, widthSp, weather)
-        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(modifier = GlanceModifier.defaultWeight()) {
                 for (l in lines.take(fit)) {
                     Box(modifier = GlanceModifier.fillMaxWidth().clickable(l.tap)) {
@@ -267,7 +244,7 @@ private fun Compact(
                     }
                 }
             }
-            if (work != WorkView.NONE) WorkButton(running, narrow)
+            if (work != WorkView.NONE) WorkButton(running, narrow, quiet = true)
         }
     }
 }
@@ -313,7 +290,7 @@ private fun ClockRow(context: Context, widthSp: Float, weather: String = "") {
     }
 }
 
-/** Morgens unter dem Wetter, sonst direkt unter der Uhr. */
+/** Arbeitszeit in der Morgenansicht, unter dem Wetter. */
 @Composable
 private fun WorkRow(context: Context, data: Data, now: Long, view: WorkView, narrow: Boolean) {
     val running = data.runningSince != 0L
@@ -347,10 +324,18 @@ private fun WorkRow(context: Context, data: Data, now: Long, view: WorkView, nar
 }
 
 @Composable
-private fun WorkButton(running: Boolean, narrow: Boolean) {
+private fun WorkButton(running: Boolean, narrow: Boolean, quiet: Boolean = false) {
     Box(
         modifier = GlanceModifier.width(if (narrow) 74.dp else 84.dp).height(36.dp)
-            .background(ColorProvider(if (running) Color(0xFFC0392B) else Color(0xFF23786D)))
+            .background(
+                ColorProvider(
+                    when {
+                        running -> Color(0xFFC0392B)
+                        quiet -> Color(0x66101820)
+                        else -> Color(0xFF23786D)
+                    },
+                ),
+            )
             .cornerRadius(18.dp)
             .clickable(actionRunCallback<ToggleAction>()),
         contentAlignment = Alignment.Center,
