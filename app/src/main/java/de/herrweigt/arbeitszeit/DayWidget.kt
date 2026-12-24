@@ -65,7 +65,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Tages-Widget. Der Hintergrund ist immer durchsichtig, nur Bereiche mit Inhalt bekommen eine Flaeche:
- * - Arbeitszeit: Start/Ende-Knopf, an Arbeitstagen mit Uebersicht
+ * - Arbeitszeit (morgens unter dem Wetter): Start/Ende-Knopf, an Arbeitstagen mit Uebersicht
  * - morgens: Uhr, Wetterverlauf, Stundenplan, alle Termine
  * - tagsueber: Uhr, Termine kurz vor Beginn, laufende und kommende Stunden
  * - abends und nachts: nur die Uhr (und Termine kurz vor Beginn)
@@ -94,13 +94,13 @@ private fun DayRoot(context: Context) {
     val size = LocalSize.current
     val repo = Repo(context)
     val now = System.currentTimeMillis()
-    val phase = DayPlan.phase(now, repo.dayMorningEnd)
+    val data = repo.load()
+    val phase = DayPlan.phase(now, DayPlan.morningEnd(data, DayPlan.date(now), repo.dayMorningEnd))
     val events = DayPlan.events(DayCalendar.load(context, now), now, phase, repo.dayLead).map { eventLine(context, it) }
 
     // Zeilen wachsen mit der Schriftgroesse des Systems
     val scale = context.resources.configuration.fontScale.coerceIn(0.85f, 2f)
     val rowH = 19f * scale
-    val data = repo.load()
     val work = DayPlan.work(phase, Calc.sollMs(data, DayPlan.date(now)) > 0L, data.runningSince != 0L)
     val workH = when {
         work == WorkView.NONE -> 0f
@@ -129,7 +129,7 @@ private fun DayRoot(context: Context) {
 
     Column(modifier = GlanceModifier.fillMaxSize()) {
         ClockRow(context, size.width.value / scale)
-        if (work != WorkView.NONE) {
+        if (phase != DayPhase.MORNING && work != WorkView.NONE) {
             WorkRow(context, data, now, work, narrow)
             Spacer(GlanceModifier.height(8.dp))
         }
@@ -146,7 +146,7 @@ private fun DayRoot(context: Context) {
             }
             val listWish = if (rows == 0) 0f else 20f + rowH * (rows + 1)
             val listMin = if (rows == 0) 0f else 20f + rowH * 3
-            val header = 20f + rowH + when (names.size) {
+            val header = 20f + rowH * 2 + when (names.size) {
                 0 -> 0f
                 1 -> 16f * scale
                 else -> 36f
@@ -160,6 +160,10 @@ private fun DayRoot(context: Context) {
                 WeatherCard(context, names, active, hours, size.width.value - 20f, chart)
                 Spacer(GlanceModifier.height(8.dp))
                 rest -= header + chart + 8f
+            }
+            if (work != WorkView.NONE) {
+                WorkRow(context, data, now, work, narrow)
+                Spacer(GlanceModifier.height(8.dp))
             }
             if (both && wide) {
                 val cap = capacity(rest, rowH)
@@ -241,7 +245,7 @@ private fun ClockRow(context: Context, widthSp: Float) {
     }
 }
 
-/** Steht immer direkt unter der Uhr, damit der Knopf nicht wandert. */
+/** Morgens unter dem Wetter, sonst direkt unter der Uhr. */
 @Composable
 private fun WorkRow(context: Context, data: Data, now: Long, view: WorkView, narrow: Boolean) {
     val running = data.runningSince != 0L
@@ -304,7 +308,7 @@ private fun WeatherCard(context: Context, names: List<String>, active: Int, hour
         } else if (names.isNotEmpty()) {
             Text(names[0], style = TextStyle(color = SOFT, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         }
-        Text(text, style = TextStyle(color = INK, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+        Text(text, style = TextStyle(color = INK, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 2)
         if (chartDp > 0f) {
             val bmp = WeatherChart.draw(hours, widthDp, chartDp, context.resources.displayMetrics.density)
             Image(
@@ -450,7 +454,11 @@ object DayTick {
         }
         val repo = Repo(ctx)
         val now = System.currentTimeMillis()
-        val at = DayPlan.nextChange(DayCalendar.load(ctx, now), repo.load().lessons[DayPlan.date(now)].orEmpty(), now, repo.dayMorningEnd, repo.dayLead)
+        val data = repo.load()
+        val at = DayPlan.nextChange(
+            DayCalendar.load(ctx, now), data.lessons[DayPlan.date(now)].orEmpty(), now,
+            { DayPlan.morningEnd(data, it, repo.dayMorningEnd) }, repo.dayLead,
+        )
         val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
         if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)

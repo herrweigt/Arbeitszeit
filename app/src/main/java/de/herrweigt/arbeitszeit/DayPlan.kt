@@ -29,12 +29,17 @@ object DayPlan {
     const val MORNING_START = 5 * 60
     const val QUIET_START = 20 * 60
     const val DEFAULT_MORNING_END = 8 * 60
+    const val FREE_MORNING_END = 10 * 60
     const val DEFAULT_LEAD = 30
 
     /** So lange bleibt ein Termin nach seinem Beginn noch sichtbar. */
     private const val GRACE_MS = 10 * 60_000L
 
     fun date(now: Long): LocalDate = Instant.ofEpochMilli(now).atZone(Calc.ZONE).toLocalDate()
+
+    /** An Wochenenden, Ferien- und Feiertagen bleibt die Morgenansicht mindestens bis 10 Uhr. */
+    fun morningEnd(d: Data, date: LocalDate, setting: Int): Int =
+        if (Calc.holidayName(d, date) != null) maxOf(setting, FREE_MORNING_END) else setting
 
     fun phase(now: Long, morningEnd: Int): DayPhase {
         val z = Instant.ofEpochMilli(now).atZone(Calc.ZONE)
@@ -83,12 +88,12 @@ object DayPlan {
         rows.filter { Calc.atMin(it.lesson.date, it.lesson.endMin) > now }
 
     /** Naechster Zeitpunkt, zu dem sich die Anzeige aendert. */
-    fun nextChange(all: List<DayEvent>, lessons: List<Lesson>, now: Long, morningEnd: Int, leadMin: Int): Long {
+    fun nextChange(all: List<DayEvent>, lessons: List<Lesson>, now: Long, morningEnd: (LocalDate) -> Int, leadMin: Int): Long {
         val today = date(now)
         val times = ArrayList<Long>()
         for (l in lessons) times.add(Calc.atMin(l.date, l.endMin))
         for (d in listOf(today, today.plusDays(1))) {
-            for (m in listOf(MORNING_START, morningEnd, QUIET_START)) times.add(Calc.atMin(d, m))
+            for (m in listOf(MORNING_START, morningEnd(d), QUIET_START)) times.add(Calc.atMin(d, m))
         }
         for (e in all) if (!e.allDay) {
             times.add(e.start - leadMin * 60_000L)
@@ -111,22 +116,22 @@ object DayPlan {
             .values.map { g -> ProbBlock(g.first().at - h, g.last().at, g.maxOf { it.prob ?: 0 }) }
     }
 
-    /** Kurzfassung, z. B. "3 bis 8 °C · 4 mm ab 14 Uhr". Kurz genug fuer schmale Widgets. */
+    /** Kurzfassung, z. B. "3 bis 8 °C · 4 mm Niederschlag ab 14 Uhr, bis 80 % wahrscheinlich". Hoechstens zwei Zeilen. */
     fun weatherText(hours: List<HourWeather>): String {
         if (hours.isEmpty()) return ""
         val lo = hours.minOf { it.temp }.roundToInt()
         val hi = hours.maxOf { it.temp }.roundToInt()
         val range = if (lo == hi) "$lo °C" else "$lo bis $hi °C"
         val wet = hours.drop(1).filter { it.rain >= 0.1 }
+        val p = hours.drop(1).maxOfOrNull { it.prob ?: 0 } ?: 0
         if (wet.isEmpty()) {
-            val p = hours.drop(1).maxOfOrNull { it.prob ?: 0 } ?: 0
-            return if (p >= 30) "$range · meist trocken" else "$range · trocken"
+            return if (p >= 30) "$range · meist trocken, Niederschlagsrisiko bis $p %" else "$range · trocken"
         }
         val sum = wet.sumOf { it.rain }
         val amount = if (sum < 1.0) "unter 1 mm" else "${sum.roundToInt()} mm"
         // Der Wert gilt fuer die Stunde davor, also beginnt der Niederschlag eine Stunde frueher.
         val from = wet.first().at - 3_600_000L
         val since = if (from <= hours.first().at) "ab jetzt" else "ab ${Instant.ofEpochMilli(from).atZone(Calc.ZONE).hour} Uhr"
-        return "$range · $amount $since"
+        return "$range · $amount Niederschlag $since" + if (p > 0) ", bis $p % wahrscheinlich" else ""
     }
 }

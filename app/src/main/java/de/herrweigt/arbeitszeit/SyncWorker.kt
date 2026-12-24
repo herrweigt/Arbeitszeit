@@ -31,7 +31,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val day = DayTick.placed(applicationContext)
         if (day) Weather.refreshIfStale(applicationContext)
         // Mit Tages-Widget den Plan morgens stuendlich laden, damit Vertretungen auftauchen.
-        val morning = day && DayPlan.phase(now, repo.dayMorningEnd) == DayPhase.MORNING
+        val end = DayPlan.morningEnd(repo.load(), DayPlan.date(now), repo.dayMorningEnd)
+        val morning = day && DayPlan.phase(now, end) == DayPhase.MORNING
         val stale = now - repo.lastSync > (if (morning) 1 else 6) * 3_600_000L
         if (stale && repo.icalUrl.isNotBlank()) {
             Sync.run(applicationContext)

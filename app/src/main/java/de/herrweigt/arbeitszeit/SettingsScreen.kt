@@ -314,6 +314,11 @@ private fun DayWidgetCard(repo: Repo) {
             refresh()
         }
         Spacer(Modifier.height(8.dp))
+        Text(
+            "An Wochenenden, in den Ferien und an Feiertagen mindestens bis 10 Uhr.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Wetter am aktuellen Standort", Modifier.weight(1f))
             Switch(

@@ -11,8 +11,8 @@ android {
         applicationId = "de.herrweigt.arbeitszeit"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.11"
+        versionCode = 14
+        versionName = "1.12"
     }
 
     // Feste Signatur, damit sich neue Versionen ueber die alte installieren lassen.
