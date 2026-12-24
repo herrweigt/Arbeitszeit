@@ -10,6 +10,9 @@ data class DayEvent(val id: Long, val title: String, val start: Long, val end: L
 /** Wetter einer Stunde: Temperatur zum Zeitpunkt, Menge und Wahrscheinlichkeit (Prozent) fuer die Stunde davor. */
 data class HourWeather(val at: Long, val temp: Double, val rain: Double, val prob: Int? = null)
 
+/** Vorhersage fuer einen Ort. */
+class PlaceWeather(val name: String, val hours: List<HourWeather>)
+
 /** Hoechste Niederschlagswahrscheinlichkeit in einem Zeitraum. */
 data class ProbBlock(val from: Long, val to: Long, val percent: Int)
 

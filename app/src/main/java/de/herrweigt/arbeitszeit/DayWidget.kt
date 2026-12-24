@@ -28,10 +28,12 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
+import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -43,6 +45,7 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -131,7 +134,10 @@ private fun DayRoot(context: Context) {
             Spacer(GlanceModifier.height(8.dp))
         }
         if (phase == DayPhase.MORNING) {
-            val hours = DayPlan.weatherToday(Weather.load(context), now)
+            val places = Weather.load(context)
+            val active = if (places.size > 1 && repo.weatherAltDay == DayPlan.date(now).toString()) 1 else 0
+            val hours = DayPlan.weatherToday(places.getOrNull(active)?.hours.orEmpty(), now)
+            val names = places.mapIndexed { i, p -> p.name.ifBlank { if (i == 0) "Hier" else "Arbeitsort" } }
             val wide = size.width.value >= 270f
             val both = plan.isNotEmpty() && events.isNotEmpty()
             val rows = when {
@@ -140,15 +146,18 @@ private fun DayRoot(context: Context) {
             }
             val listWish = if (rows == 0) 0f else 20f + rowH * (rows + 1)
             val listMin = if (rows == 0) 0f else 20f + rowH * 3
-            val place = Weather.place(context)
-            val header = 20f + rowH + if (place.isBlank()) 0f else 16f * scale
+            val header = 20f + rowH + when (names.size) {
+                0 -> 0f
+                1 -> 16f * scale
+                else -> 36f
+            }
             // Der Verlauf bekommt mindestens 84 dp, sofern daneben noch zwei Zeilen Liste passen.
             var chart = (below - header - 8f - listWish).coerceIn(84f, 130f)
             if (hours.size < 3 || below - header - 8f - chart < listMin) chart = 0f
             var rest = below
 
             if (hours.isNotEmpty() && below >= header) {
-                WeatherCard(context, place, hours, size.width.value - 20f, chart)
+                WeatherCard(context, names, active, hours, size.width.value - 20f, chart)
                 Spacer(GlanceModifier.height(8.dp))
                 rest -= header + chart + 8f
             }
@@ -283,14 +292,17 @@ private fun WorkButton(running: Boolean, narrow: Boolean) {
 }
 
 @Composable
-private fun WeatherCard(context: Context, place: String, hours: List<HourWeather>, widthDp: Float, chartDp: Float) {
+private fun WeatherCard(context: Context, names: List<String>, active: Int, hours: List<HourWeather>, widthDp: Float, chartDp: Float) {
     Column(
         modifier = GlanceModifier.fillMaxWidth().background(CARD).cornerRadius(16.dp)
             .clickable(open(context, "weather")).padding(10.dp),
     ) {
         val text = DayPlan.weatherText(hours)
-        if (place.isNotBlank()) {
-            Text(place, style = TextStyle(color = SOFT, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        if (names.size > 1) {
+            PlaceSwitch(names, active)
+            Spacer(GlanceModifier.height(6.dp))
+        } else if (names.isNotEmpty()) {
+            Text(names[0], style = TextStyle(color = SOFT, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         }
         Text(text, style = TextStyle(color = INK, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)
         if (chartDp > 0f) {
@@ -301,6 +313,45 @@ private fun WeatherCard(context: Context, place: String, hours: List<HourWeather
                 modifier = GlanceModifier.fillMaxWidth().height(chartDp.dp),
             )
         }
+    }
+}
+
+/** Zwei Reiter: aktueller Standort und Arbeitsort. Wischen kann ein Widget nicht, das faengt der Startbildschirm ab. */
+@Composable
+private fun PlaceSwitch(names: List<String>, active: Int) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth().height(30.dp).background(ColorProvider(Color(0x33FFFFFF)))
+            .cornerRadius(15.dp).clickable(actionRunCallback<SwitchPlaceAction>()),
+    ) {
+        names.take(2).forEachIndexed { i, name ->
+            val on = i == active
+            Box(
+                modifier = GlanceModifier.defaultWeight().fillMaxHeight()
+                    .background(ColorProvider(if (on) Color(0xFFFFFFFF) else Color(0x00FFFFFF)))
+                    .cornerRadius(15.dp).padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    name,
+                    style = TextStyle(
+                        color = ColorProvider(if (on) Color(0xFF101820) else Color(0xFFFFFFFF)),
+                        fontSize = 13.sp,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** Wechselt zwischen Standort und Arbeitsort, gilt nur fuer heute. */
+class SwitchPlaceAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val repo = Repo(context)
+        val today = DayPlan.date(System.currentTimeMillis()).toString()
+        repo.weatherAltDay = if (repo.weatherAltDay == today) "" else today
+        Widgets.updateAll(context)
     }
 }
 

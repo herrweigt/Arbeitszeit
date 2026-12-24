@@ -10,7 +10,7 @@ Schlanke Android-App zur Arbeitszeiterfassung für Lehrkräfte, mit Home-Screen-
 - Sonstige Arbeitszeit kann auch für vergangene Tage nachgetragen werden.
 - Optional: Arbeitsort per Standort. Ankommen startet, Verlassen beendet die Zeiterfassung. Unterricht und Anwesenheit werden nie doppelt gezählt.
 - Drei Widgets: frei skalierbar, transparent und ein 1x1-Knopf für Start/Ende.
-- Widget „Mein Tag“: Uhr und Datum immer, morgens Wetterverlauf, Stundenplan und Termine, tagsüber die restlichen Stunden und Termine kurz vor Beginn. Dazu Start/Ende und an Arbeitstagen die Tages- und Wochensumme. Leere Bereiche sind durchsichtig, Antippen öffnet die passende App. Das Wetter kommt vom DWD über Bright Sky (Ersatz: Open-Meteo), für den aktuellen Standort oder den Arbeitsort.
+- Widget „Mein Tag“: Uhr und Datum immer, morgens Wetterverlauf, Stundenplan und Termine, tagsüber die restlichen Stunden und Termine kurz vor Beginn. Dazu Start/Ende und an Arbeitstagen die Tages- und Wochensumme. Leere Bereiche sind durchsichtig, Antippen öffnet die passende App. Das Wetter kommt vom DWD über Bright Sky (Ersatz: Open-Meteo), für den aktuellen Standort oder den Arbeitsort. Unterwegs lässt sich zwischen beiden umschalten.
 - Alle Daten bleiben lokal auf dem Gerät.
 
 ## Installation

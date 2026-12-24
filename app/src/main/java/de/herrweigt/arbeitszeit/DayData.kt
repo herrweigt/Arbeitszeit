@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.location.Geocoder
+import android.location.Location
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
@@ -83,33 +84,52 @@ object DayCalendar {
  * Uebertragen wird nur ein auf etwa 5 km gerundeter Ort.
  */
 object Weather {
+    /** Ab dieser Entfernung zum Arbeitsort werden beide Orte geladen und umschaltbar. */
+    private const val AWAY_M = 15_000f
+
     suspend fun refreshIfStale(ctx: Context) = withContext(Dispatchers.IO) {
         val repo = Repo(ctx)
         val now = System.currentTimeMillis()
         if (now - repo.weatherAt < 3_600_000L) return@withContext
+        val work = (repo.workLat ?: 48.0667) to (repo.workLon ?: 11.7333)
         val here = if (repo.weatherHere) currentPlace(ctx) else null
-        val lat = grid(here?.first ?: repo.workLat ?: 48.0667)
-        val lon = grid(here?.second ?: repo.workLon ?: 11.7333)
-        val hours = attempt { brightSky(lat, lon, now) } ?: attempt { openMeteo(lat, lon) }
-            ?: return@withContext // Alte Vorhersage bleibt stehen
-        val arr = JSONArray()
-        for (h in hours) arr.put(JSONArray().put(h.at).put(h.temp).put(h.rain).put(h.prob ?: -1))
-        val name = placeName(ctx, lat, lon)
-        repo.saveWeather(JSONObject().put("place", name).put("hours", arr).toString(), now)
+        val first = fetch(ctx, here ?: work, now) ?: return@withContext // Alte Vorhersage bleibt stehen
+        val list = JSONArray().put(first)
+        if (here != null && distance(here, work) > AWAY_M) fetch(ctx, work, now)?.let { list.put(it) }
+        repo.saveWeather(list.toString(), now)
     }
 
-    fun load(ctx: Context): List<HourWeather> = attempt {
-        val a = JSONObject(Repo(ctx).weatherJson).getJSONArray("hours")
-        (0 until a.length()).map { i ->
-            val r = a.getJSONArray(i)
-            HourWeather(r.getLong(0), r.getDouble(1), r.getDouble(2), r.getInt(3).takeIf { it >= 0 })
-        }
-    } ?: emptyList()
+    private fun distance(a: Pair<Double, Double>, b: Pair<Double, Double>): Float {
+        val r = FloatArray(1)
+        Location.distanceBetween(a.first, a.second, b.first, b.second, r)
+        return r[0]
+    }
 
-    fun place(ctx: Context): String = try {
-        JSONObject(Repo(ctx).weatherJson).optString("place", "")
+    private fun fetch(ctx: Context, at: Pair<Double, Double>, now: Long): JSONObject? {
+        val lat = grid(at.first)
+        val lon = grid(at.second)
+        val hours = attempt { brightSky(lat, lon, now) } ?: attempt { openMeteo(lat, lon) } ?: return null
+        val arr = JSONArray()
+        for (h in hours) arr.put(JSONArray().put(h.at).put(h.temp).put(h.rain).put(h.prob ?: -1))
+        return JSONObject().put("place", placeName(ctx, at.first, at.second)).put("hours", arr)
+    }
+
+    /** Zuerst der aktuelle Standort, dahinter der Arbeitsort, falls er weit weg ist. */
+    fun load(ctx: Context): List<PlaceWeather> = try {
+        val a = JSONArray(Repo(ctx).weatherJson)
+        (0 until a.length()).map { n ->
+            val o = a.getJSONObject(n)
+            val hours = o.getJSONArray("hours")
+            PlaceWeather(
+                o.optString("place", ""),
+                (0 until hours.length()).map { i ->
+                    val r = hours.getJSONArray(i)
+                    HourWeather(r.getLong(0), r.getDouble(1), r.getDouble(2), r.getInt(3).takeIf { it >= 0 })
+                },
+            )
+        }
     } catch (e: Exception) {
-        ""
+        emptyList()
     }
 
     private fun attempt(block: () -> List<HourWeather>): List<HourWeather>? = try {
@@ -142,7 +162,9 @@ object Weather {
 
     @Suppress("DEPRECATION")
     private fun placeName(ctx: Context, lat: Double, lon: Double): String = try {
-        val a = Geocoder(ctx, Locale.GERMANY).getFromLocation(lat, lon, 1)?.firstOrNull()
+        // Auf etwa 1 km gerundet: grob genug, trifft aber noch die richtige Gemeinde
+        val a = Geocoder(ctx, Locale.GERMANY)
+            .getFromLocation(Math.round(lat * 100) / 100.0, Math.round(lon * 100) / 100.0, 1)?.firstOrNull()
         a?.locality ?: a?.subAdminArea ?: ""
     } catch (e: Exception) {
         ""

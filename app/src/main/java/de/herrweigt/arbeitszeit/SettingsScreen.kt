@@ -342,7 +342,8 @@ private fun DayWidgetCard(repo: Repo) {
             }
         }
         Text(
-            "Für das Wetter wird dein Standort auf etwa 5 km gerundet übertragen. Ohne Standortzugriff „Immer“ gilt der " +
+            "Für das Wetter wird dein Standort auf etwa 5 km gerundet übertragen, für den Ortsnamen auf etwa 1 km an den Ortsdienst des Handys. " +
+                "Bist du mehr als 15 km vom Arbeitsort entfernt, kannst du im Widget zwischen beiden Orten umschalten. Ohne Standortzugriff „Immer“ gilt der " +
                 "Arbeitsort, sonst Putzbrunn. Daten: Deutscher Wetterdienst über Bright Sky, ersatzweise " +
                 "Open-Meteo.com (CC BY 4.0). Termine bleiben auf dem Gerät.",
             style = MaterialTheme.typography.bodySmall,
