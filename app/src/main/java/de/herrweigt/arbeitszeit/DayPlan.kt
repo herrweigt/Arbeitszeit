@@ -127,11 +127,25 @@ object DayPlan {
         if (wet.isEmpty()) {
             return if (p >= 30) "$range · meist trocken, Niederschlagsrisiko bis $p %" else "$range · trocken"
         }
+        return "$range · ${rainText(hours)}" + if (p > 0) ", bis $p % wahrscheinlich" else ""
+    }
+
+    /** Menge und Beginn, z. B. "4 mm Niederschlag ab 14 Uhr", oder null, wenn es trocken bleibt. */
+    fun rainText(hours: List<HourWeather>): String? {
+        val wet = hours.drop(1).filter { it.rain >= 0.1 }
+        if (wet.isEmpty()) return null
         val sum = wet.sumOf { it.rain }
         val amount = if (sum < 1.0) "unter 1 mm" else "${sum.roundToInt()} mm"
         // Der Wert gilt fuer die Stunde davor, also beginnt der Niederschlag eine Stunde frueher.
         val from = wet.first().at - 3_600_000L
         val since = if (from <= hours.first().at) "ab jetzt" else "ab ${Instant.ofEpochMilli(from).atZone(Calc.ZONE).hour} Uhr"
-        return "$range · $amount Niederschlag $since" + if (p > 0) ", bis $p % wahrscheinlich" else ""
+        return "$amount Niederschlag $since"
+    }
+
+    /** Fuer die Kompaktansicht: Temperatur jetzt und hoechste Wahrscheinlichkeit der naechsten drei Stunden. */
+    fun weatherNow(all: List<HourWeather>, now: Long): String {
+        val t = all.filter { it.at <= now && it.at > now - 2 * 3_600_000L }.maxByOrNull { it.at } ?: return ""
+        val p = all.filter { it.at > now && it.at <= now + 3 * 3_600_000L }.mapNotNull { it.prob }.maxOrNull()
+        return "${t.temp.roundToInt()}°" + if (p != null) " · ☂ $p %" else ""
     }
 }

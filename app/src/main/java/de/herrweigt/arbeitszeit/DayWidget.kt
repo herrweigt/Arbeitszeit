@@ -69,6 +69,7 @@ import java.time.format.DateTimeFormatter
  * - morgens: Uhr, Wetterverlauf, Stundenplan, alle Termine
  * - tagsueber: Uhr, Termine kurz vor Beginn, laufende und kommende Stunden
  * - abends und nachts: nur die Uhr (und Termine kurz vor Beginn)
+ * Flach gezogen (etwa zwei Zeilen) wird daraus eine Kompaktansicht ohne Flaechen, aehnlich wie Googles "At a Glance".
  */
 class DayWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
@@ -125,6 +126,31 @@ private fun DayRoot(context: Context) {
             if (r.substitution) SUBST else INK,
             untis,
         )
+    }
+
+    if (size.height.value < COMPACT_BELOW) {
+        val lines = ArrayList<Line>()
+        if (data.runningSince != 0L) {
+            val since = Instant.ofEpochMilli(data.runningSince).atZone(Calc.ZONE).format(HM)
+            lines.add(Line("", "läuft seit $since", INK, open(context, "work")))
+        }
+        // Was gleich beginnt, zuerst; danach die laufende oder naechste Stunde
+        val soon = DayPlan.events(DayCalendar.load(context, now), now, DayPhase.DAY, repo.dayLead)
+            .map { eventLine(context, it) }
+        lines.addAll(soon)
+        if (phase != DayPhase.QUIET) {
+            val hours = Weather.load(context).firstOrNull()?.hours.orEmpty()
+            val left = DayPlan.remaining(allRows, now).size
+            val next = plan.takeLast(left)
+            next.firstOrNull()?.let { lines.add(it) }
+            DayPlan.rainText(DayPlan.weatherToday(hours, now))?.let {
+                lines.add(Line("", it, INK, open(context, "weather")))
+            }
+            lines.addAll(events.filter { e -> soon.none { it.time == e.time && it.text == e.text } })
+            lines.addAll(next.drop(1))
+        }
+        Compact(context, lines, work, data.runningSince != 0L, narrow, size.width.value / scale, size.height.value, scale, now)
+        return
     }
 
     Column(modifier = GlanceModifier.fillMaxSize()) {
@@ -211,6 +237,41 @@ private fun DayRoot(context: Context) {
     }
 }
 
+/** Unter dieser Hoehe (dp) gilt die Kompaktansicht. */
+private const val COMPACT_BELOW = 190f
+
+/** Text direkt auf dem Hintergrundbild, mit Schatten statt Flaeche. */
+private fun shadowText(context: Context, text: String, color: Int = 0xFFFFFFFF.toInt()): RemoteViews =
+    RemoteViews(context.packageName, R.layout.day_line).apply {
+        setTextViewText(R.id.day_line, text)
+        setTextColor(R.id.day_line, color)
+    }
+
+@Composable
+private fun Compact(
+    context: Context, lines: List<Line>, work: WorkView, running: Boolean, narrow: Boolean,
+    widthSp: Float, heightDp: Float, scale: Float, now: Long,
+) {
+    val fit = ((heightDp - (clockSp(widthSp) * 1.2f + 10f) * scale) / (22f * scale)).toInt().coerceIn(1, 5)
+    val weather = DayPlan.weatherNow(Weather.load(context).firstOrNull()?.hours.orEmpty(), now)
+    Column(modifier = GlanceModifier.fillMaxSize()) {
+        ClockRow(context, widthSp, weather)
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                for (l in lines.take(fit)) {
+                    Box(modifier = GlanceModifier.fillMaxWidth().clickable(l.tap)) {
+                        val text = if (l.time.isEmpty()) l.text else "${l.time}  ${l.text}"
+                        AndroidRemoteViews(
+                            shadowText(context, text, if (l.color == SUBST) 0xFFFFD166.toInt() else 0xFFFFFFFF.toInt()),
+                        )
+                    }
+                }
+            }
+            if (work != WorkView.NONE) WorkButton(running, narrow)
+        }
+    }
+}
+
 /** Zeilen, die unter die Ueberschrift einer Karte passen. Glance erlaubt hoechstens 10 Kinder je Spalte. */
 private fun capacity(height: Float, rowH: Float): Int = ((height - 20f) / rowH - 1).toInt().coerceIn(1, 8)
 
@@ -219,7 +280,7 @@ private fun clockSp(widthSp: Float): Float = if (widthSp >= 300f) 56f else 48f
 
 /** Die Uhr laeuft im System (TextClock) und braucht keine Aktualisierung durch die App. */
 @Composable
-private fun ClockRow(context: Context, widthSp: Float) {
+private fun ClockRow(context: Context, widthSp: Float, weather: String = "") {
     // Neben der Uhr muss das Datum in jeder Breite vollstaendig Platz haben.
     val format = when {
         widthSp >= 300f -> "EEE, d. MMMM"
@@ -239,8 +300,15 @@ private fun ClockRow(context: Context, widthSp: Float) {
             AndroidRemoteViews(clock)
         }
         Spacer(GlanceModifier.defaultWeight())
-        Box(modifier = GlanceModifier.clickable(open(context, "calendar"))) {
-            AndroidRemoteViews(date)
+        Column(horizontalAlignment = Alignment.End) {
+            Box(modifier = GlanceModifier.clickable(open(context, "calendar"))) {
+                AndroidRemoteViews(date)
+            }
+            if (weather.isNotEmpty()) {
+                Box(modifier = GlanceModifier.clickable(open(context, "weather"))) {
+                    AndroidRemoteViews(shadowText(context, weather))
+                }
+            }
         }
     }
 }
