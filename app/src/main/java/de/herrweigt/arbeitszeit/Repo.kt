@@ -91,16 +91,18 @@ class Repo(context: Context) {
 
     // --- Tages-Widget ---
 
-    var weatherJson: String
-        get() = p.getString("weather", "") ?: ""
-        set(v) {
-            p.edit().putString("weather", v).apply()
-        }
+    val weatherJson: String get() = p.getString("weather2", "") ?: ""
+    val weatherAt: Long get() = p.getLong("weather2At", 0L)
 
-    var weatherAt: Long
-        get() = p.getLong("weatherAt", 0L)
+    fun saveWeather(json: String, at: Long) {
+        p.edit().putString("weather2", json).putLong("weather2At", at).remove("weather").remove("weatherAt").apply()
+    }
+
+    /** true: Wetter am aktuellen Standort, false: am Arbeitsort. Ein Wechsel laedt neu. */
+    var weatherHere: Boolean
+        get() = p.getBoolean("weatherHere", true)
         set(v) {
-            p.edit().putLong("weatherAt", v).apply()
+            p.edit().putBoolean("weatherHere", v).putLong("weather2At", 0L).apply()
         }
 
     /** Ende der Morgenansicht in Minuten seit Mitternacht. */

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TextClock xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/day_clock"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:fontFamily="sans-serif-medium"
@@ -14,4 +15,4 @@
     android:shadowDy="1"
     android:shadowRadius="6"
     android:textColor="#FFFFFFFF"
-    android:textSize="40sp" />
+    android:textSize="48sp" />

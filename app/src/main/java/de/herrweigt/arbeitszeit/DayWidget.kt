@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.util.TypedValue
 import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -103,7 +104,7 @@ private fun DayRoot(context: Context) {
         work == WorkView.OVERVIEW || data.runningSince != 0L -> maxOf(36f, 34f * scale) + 24f
         else -> 44f
     }
-    val below = size.height.value - 58f * scale - workH
+    val below = size.height.value - (clockSp(size.width.value / scale) * 1.2f + 10f) * scale - workH
 
     val narrow = size.width.value < 300f * scale
     val untis = open(context, "untis")
@@ -139,14 +140,15 @@ private fun DayRoot(context: Context) {
             }
             val listWish = if (rows == 0) 0f else 20f + rowH * (rows + 1)
             val listMin = if (rows == 0) 0f else 20f + rowH * 3
-            val header = 20f + rowH
-            // Der Verlauf bekommt mindestens 64 dp, sofern daneben noch zwei Zeilen Liste passen.
-            var chart = (below - header - 8f - listWish).coerceIn(64f, 120f)
+            val place = Weather.place(context)
+            val header = 20f + rowH + if (place.isBlank()) 0f else 16f * scale
+            // Der Verlauf bekommt mindestens 84 dp, sofern daneben noch zwei Zeilen Liste passen.
+            var chart = (below - header - 8f - listWish).coerceIn(84f, 130f)
             if (hours.size < 3 || below - header - 8f - chart < listMin) chart = 0f
             var rest = below
 
             if (hours.isNotEmpty() && below >= header) {
-                WeatherCard(context, hours, size.width.value - 20f, chart)
+                WeatherCard(context, place, hours, size.width.value - 20f, chart)
                 Spacer(GlanceModifier.height(8.dp))
                 rest -= header + chart + 8f
             }
@@ -199,22 +201,29 @@ private fun DayRoot(context: Context) {
 /** Zeilen, die unter die Ueberschrift einer Karte passen. Glance erlaubt hoechstens 10 Kinder je Spalte. */
 private fun capacity(height: Float, rowH: Float): Int = ((height - 20f) / rowH - 1).toInt().coerceIn(1, 8)
 
+/** Schriftgroesse der Uhr: so gross, dass das Datum daneben noch passt. */
+private fun clockSp(widthSp: Float): Float = if (widthSp >= 300f) 56f else 48f
+
 /** Die Uhr laeuft im System (TextClock) und braucht keine Aktualisierung durch die App. */
 @Composable
 private fun ClockRow(context: Context, widthSp: Float) {
     // Neben der Uhr muss das Datum in jeder Breite vollstaendig Platz haben.
     val format = when {
         widthSp >= 300f -> "EEE, d. MMMM"
-        widthSp >= 215f -> "EEE, d. MMM"
+        widthSp >= 222f -> "EEE, d. MMM"
         else -> "d. MMM"
     }
     val date = RemoteViews(context.packageName, R.layout.day_date).apply {
         setCharSequence(R.id.day_date, "setFormat24Hour", format)
         setCharSequence(R.id.day_date, "setFormat12Hour", format)
+        setTextViewTextSize(R.id.day_date, TypedValue.COMPLEX_UNIT_SP, if (widthSp >= 300f) 16f else 15f)
+    }
+    val clock = RemoteViews(context.packageName, R.layout.day_clock).apply {
+        setTextViewTextSize(R.id.day_clock, TypedValue.COMPLEX_UNIT_SP, clockSp(widthSp))
     }
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = GlanceModifier.clickable(open(context, "clock"))) {
-            AndroidRemoteViews(RemoteViews(context.packageName, R.layout.day_clock))
+            AndroidRemoteViews(clock)
         }
         Spacer(GlanceModifier.defaultWeight())
         Box(modifier = GlanceModifier.clickable(open(context, "calendar"))) {
@@ -274,12 +283,15 @@ private fun WorkButton(running: Boolean, narrow: Boolean) {
 }
 
 @Composable
-private fun WeatherCard(context: Context, hours: List<HourWeather>, widthDp: Float, chartDp: Float) {
+private fun WeatherCard(context: Context, place: String, hours: List<HourWeather>, widthDp: Float, chartDp: Float) {
     Column(
         modifier = GlanceModifier.fillMaxWidth().background(CARD).cornerRadius(16.dp)
             .clickable(open(context, "weather")).padding(10.dp),
     ) {
         val text = DayPlan.weatherText(hours)
+        if (place.isNotBlank()) {
+            Text(place, style = TextStyle(color = SOFT, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        }
         Text(text, style = TextStyle(color = INK, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)
         if (chartDp > 0f) {
             val bmp = WeatherChart.draw(hours, widthDp, chartDp, context.resources.displayMetrics.density)

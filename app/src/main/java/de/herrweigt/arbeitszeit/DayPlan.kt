@@ -7,8 +7,11 @@ import kotlin.math.roundToInt
 /** Ein Kalendertermin. Ganztaegige Termine beginnen um 0 Uhr Ortszeit. */
 data class DayEvent(val id: Long, val title: String, val start: Long, val end: Long, val allDay: Boolean)
 
-/** Wetter einer Stunde: Temperatur zum Zeitpunkt, Niederschlag aus der Stunde davor. */
-data class HourWeather(val at: Long, val temp: Double, val rain: Double)
+/** Wetter einer Stunde: Temperatur zum Zeitpunkt, Menge und Wahrscheinlichkeit (Prozent) fuer die Stunde davor. */
+data class HourWeather(val at: Long, val temp: Double, val rain: Double, val prob: Int? = null)
+
+/** Hoechste Niederschlagswahrscheinlichkeit in einem Zeitraum. */
+data class ProbBlock(val from: Long, val to: Long, val percent: Int)
 
 /** Eine Zeile im Stundenplan des Tages-Widgets. */
 data class PlanRow(val lesson: Lesson, val substitution: Boolean)
@@ -97,18 +100,30 @@ object DayPlan {
         return all.filter { it.at > now - 3_600_000L && it.at <= end }.sortedBy { it.at }
     }
 
-    /** Kurzfassung, z. B. "3 bis 8 °C · Regen ab 14 Uhr, 4 mm". */
+    /** Je drei Stunden (6-9, 9-12 ...) die hoechste Wahrscheinlichkeit. Leer, wenn keine Werte vorliegen. */
+    fun probBlocks(hours: List<HourWeather>): List<ProbBlock> {
+        val h = 3_600_000L
+        return hours.drop(1).filter { it.prob != null }
+            .groupBy { Instant.ofEpochMilli(it.at - h).atZone(Calc.ZONE).hour / 3 }
+            .values.map { g -> ProbBlock(g.first().at - h, g.last().at, g.maxOf { it.prob ?: 0 }) }
+    }
+
+    /** Kurzfassung, z. B. "3 bis 8 °C · 4 mm ab 14 Uhr". Kurz genug fuer schmale Widgets. */
     fun weatherText(hours: List<HourWeather>): String {
         if (hours.isEmpty()) return ""
         val lo = hours.minOf { it.temp }.roundToInt()
         val hi = hours.maxOf { it.temp }.roundToInt()
         val range = if (lo == hi) "$lo °C" else "$lo bis $hi °C"
         val wet = hours.drop(1).filter { it.rain >= 0.1 }
-        if (wet.isEmpty()) return "$range · trocken"
+        if (wet.isEmpty()) {
+            val p = hours.drop(1).maxOfOrNull { it.prob ?: 0 } ?: 0
+            return if (p >= 30) "$range · meist trocken" else "$range · trocken"
+        }
         val sum = wet.sumOf { it.rain }
-        // Der Wert gilt fuer die Stunde davor, also beginnt der Niederschlag eine Stunde frueher.
-        val from = Instant.ofEpochMilli(wet.first().at - 3_600_000L).atZone(Calc.ZONE).hour
         val amount = if (sum < 1.0) "unter 1 mm" else "${sum.roundToInt()} mm"
-        return "$range · Niederschlag ab $from Uhr, $amount"
+        // Der Wert gilt fuer die Stunde davor, also beginnt der Niederschlag eine Stunde frueher.
+        val from = wet.first().at - 3_600_000L
+        val since = if (from <= hours.first().at) "ab jetzt" else "ab ${Instant.ofEpochMilli(from).atZone(Calc.ZONE).hour} Uhr"
+        return "$range · $amount $since"
     }
 }

@@ -288,6 +288,7 @@ private fun DayWidgetCard(repo: Repo) {
     val scope = rememberCoroutineScope()
     var calendar by remember { mutableStateOf(DayCalendar.allowed(ctx)) }
     var end by remember { mutableIntStateOf(repo.dayMorningEnd) }
+    var here by remember { mutableStateOf(repo.weatherHere) }
     var lead by remember { mutableIntStateOf(repo.dayLead) }
     fun refresh() {
         scope.launch { Widgets.updateAll(ctx) }
@@ -313,6 +314,18 @@ private fun DayWidgetCard(repo: Repo) {
             refresh()
         }
         Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Wetter am aktuellen Standort", Modifier.weight(1f))
+            Switch(
+                checked = here,
+                onCheckedChange = {
+                    here = it
+                    repo.weatherHere = it
+                    Scheduler.now(ctx)
+                },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Text("Termine vorher anzeigen (Minuten)")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (m in listOf(15, 30, 60)) {
@@ -329,8 +342,9 @@ private fun DayWidgetCard(repo: Repo) {
             }
         }
         Text(
-            "Das Wetter gilt für deinen Arbeitsort, ohne Arbeitsort für Putzbrunn. Daten: DWD über Open-Meteo.com " +
-                "(CC BY 4.0). Termine bleiben auf dem Gerät.",
+            "Für das Wetter wird dein Standort auf etwa 5 km gerundet übertragen. Ohne Standortzugriff „Immer“ gilt der " +
+                "Arbeitsort, sonst Putzbrunn. Daten: Deutscher Wetterdienst über Bright Sky, ersatzweise " +
+                "Open-Meteo.com (CC BY 4.0). Termine bleiben auf dem Gerät.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
